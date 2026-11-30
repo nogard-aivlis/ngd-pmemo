@@ -43,6 +43,8 @@ export function demoState() {
         { id: 'c5', position: 'BTN', villainPos: 'LJ', amount: 500, cards: ['As', 'Qd'], rate: r },
         { id: 'c2', position: 'BB', villainPos: 'CO', amount: 600, cards: ['5d', '5c'], rate: r },
         { id: 'c6', position: 'CO', villainPos: 'EP', amount: 600, cards: [], rate: r },
+        { id: 'c7', position: 'SB', villainPos: 'BTN', amount: 500, cards: ['Td', '9d'], rate: r },
+        { id: 'c8', position: 'BB', villainPos: 'BTN', amount: 700, cards: ['Kc', '4c'], rate: r },
         { id: 'c3', position: 'BTN', villainPos: 'CO', amount: 1800, three: true, cards: ['Qs', 'Qc'], rate: r },
       ],
       threebet: [
