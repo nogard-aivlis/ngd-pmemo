@@ -1,0 +1,407 @@
+// HH編集画面（RFI情報・3bet情報・HH）
+import { state, uid, commit, findPlayer, POSITIONS, TB_POSITIONS, SITUATIONS, PF_ACTIONS } from '../store.js';
+import { esc, fmtRatio, rateLabel } from '../format.js';
+import { cardHTML } from '../cards.js';
+import { hhLineHTML, villainList, ACTION_TOKENS, NOTE_TOKENS, sanitizeAction, sanitizeNote } from '../hh.js';
+import { icon } from '../icons.js';
+import { openSheet, confirmDialog, toast } from '../ui.js';
+import { openCardPicker } from './cardPicker.js';
+
+const KIND_LABEL = { rfi: 'RFI情報', threebet: '3bet情報', hh: 'HH' };
+const sameRate = (a, b) => a && b && +a.sb === +b.sb && +a.bb === +b.bb && +a.ante === +b.ante;
+const defaultRate = () => {
+  const r = state.rates.find((x) => x.id === state.defaultRateId) || state.rates[0];
+  return { sb: r.sb, bb: r.bb, ante: r.ante };
+};
+const num = (v) => (v === '' || v == null ? NaN : Number(v));
+
+const emptyOf = {
+  rfi: (rate) => ({ position: null, amount: '', cards: [], rate: rate || defaultRate() }),
+  threebet: (rate) => ({ position: null, openAmount: '', amount: '', cc: 0, cards: [], rate: rate || defaultRate() }),
+  hh: () => ({ situation: null, multiway: false, heroPos: null, pfAction: null, villainPos: [], board: [], cards: [], action: '', note: '' }),
+};
+
+/**
+ * 追加：openHHEditor({ playerId })  ／ 1セクションだけ追加：openHHEditor({ playerId, only: 'rfi' })
+ * 編集：openHHEditor({ playerId, edit: { kind: 'rfi'|'threebet'|'hh', id } })
+ */
+export function openHHEditor({ playerId, edit = null, only = null, onSaved } = {}) {
+  const player = findPlayer(playerId);
+  if (!player) return;
+  const entry = edit ? player[edit.kind].find((x) => x.id === edit.id) : null;
+  if (edit && !entry) return;
+
+  const d = { rfi: emptyOf.rfi(), threebet: emptyOf.threebet(), hh: emptyOf.hh() };
+  if (entry) {
+    const copy = JSON.parse(JSON.stringify(entry));
+    d[edit.kind] = { ...d[edit.kind], ...copy };
+    if (edit.kind !== 'hh') d[edit.kind].amount = String(entry.amount ?? '');
+    if (edit.kind === 'threebet') { d.threebet.openAmount = String(entry.openAmount ?? ''); d.threebet.cc = Number(entry.cc) || 0; }
+    if (edit.kind === 'hh') { d.hh.villainPos = villainList(entry); d.hh.multiway = !!entry.multiway; }
+  }
+  const sections = edit ? [edit.kind] : only ? [only] : ['rfi', 'threebet', 'hh'];
+  const initial = JSON.stringify(d);
+  const isDirty = () => JSON.stringify(d) !== initial;
+
+  const touched = {
+    rfi: () => !!(d.rfi.position || d.rfi.amount !== '' || d.rfi.cards.length),
+    threebet: () => !!(d.threebet.position || d.threebet.openAmount !== '' || d.threebet.amount !== '' || d.threebet.cc > 0 || d.threebet.cards.length),
+    hh: () => {
+      const h = d.hh;
+      return !!(h.situation || h.multiway || h.heroPos || h.pfAction || h.villainPos.length || h.board.length || h.cards.length || h.action || h.note);
+    },
+  };
+  const errors = () => {
+    const e = [];
+    const check = (k) => sections.includes(k) && (touched[k]() || edit);
+    if (check('rfi') && !(num(d.rfi.amount) > 0)) e.push('RFI：オープン額を入力してください');
+    if (check('threebet')) {
+      if (!(num(d.threebet.openAmount) > 0)) e.push('3bet：相手のopen額を入力してください');
+      if (!(num(d.threebet.amount) > 0)) e.push('3bet：3bet額を入力してください');
+    }
+    if (check('hh') && d.hh.board.length < 3) e.push('HH：ボードを3〜5枚選んでください');
+    return e;
+  };
+  const anyTouched = () => sections.some((k) => touched[k]());
+
+  openSheet({
+    kind: 'page',
+    guard: async () =>
+      !isDirty() ||
+      confirmDialog({ title: '入力内容を破棄しますか？', message: '追加・保存していない内容は失われます。', okText: '破棄', danger: true }),
+    render(el, close) {
+      const title = edit ? `${KIND_LABEL[edit.kind]}の編集` : only ? `${KIND_LABEL[only]}の追加` : 'HH編集';
+      el.innerHTML = `
+        <header class="page-bar">
+          <button class="ic" data-act="cancel" aria-label="キャンセル">${icon.close}</button>
+          <h1>${title}<small class="page-sub">${esc(player.name)}</small></h1>
+          <button class="btn btn-primary btn-sm" data-act="save">${edit ? '保存' : '追加'}</button>
+        </header>
+        <div class="page-body scroll"><div class="page-inner" id="hh-body"></div></div>`;
+      const body = el.querySelector('#hh-body');
+      const scroller = el.querySelector('.page-body');
+      const saveBtn = el.querySelector('[data-act="save"]');
+
+      // ---------- 部品 ----------
+      const seg = (k, field, list) => `
+        <div class="seg seg-wrap">
+          ${list.map((p) => `<button class="${d[k][field] === p ? 'on' : ''}" data-act="pick" data-k="${k}" data-f="${field}" data-v="${p}">${p}</button>`).join('')}
+        </div>`;
+      const slots = (k, field, max, hint) => `
+        <button class="card-slots" data-act="cards" data-k="${k}" data-f="${field}">
+          ${Array.from({ length: max }, (_, i) => `${i === 3 || i === 4 ? '<span class="slot-gap"></span>' : ''}${cardHTML(d[k][field][i], 'lg')}`).join('')}
+          <span class="slot-hint">${d[k][field].length ? '' : hint}</span>
+        </button>`;
+      const rateChips = (k) => {
+        const cur = d[k].rate;
+        const known = state.rates.some((r) => sameRate(r, cur));
+        return `
+          <div class="chips chips-pick rate-chips">
+            ${state.rates.map((r) => `<button class="chip chip-toggle ${sameRate(r, cur) ? 'on' : ''}" data-act="rate" data-k="${k}" data-id="${r.id}">${esc(rateLabel(r))}</button>`).join('')}
+            ${known ? '' : `<button class="chip chip-toggle on">${esc(rateLabel(cur))}</button>`}
+            <button class="chip chip-toggle chip-add" data-act="rate-add" data-k="${k}">＋ 追加</button>
+          </div>`;
+      };
+      const amountInput = (k, field, label, previewKey) => `
+        <label class="field field-inline">
+          <span class="field-label">${label}</span>
+          <span class="amount-wrap">
+            <input type="text" inputmode="decimal" data-k="${k}" data-f="${field}" value="${esc(d[k][field])}" placeholder="0" autocomplete="off">
+            ${previewKey ? `<em class="ratio-preview" data-preview="${previewKey}">${preview[previewKey]()}</em>` : ''}
+          </span>
+        </label>`;
+      const tokenInput = (field, label, tokens, mode, hint) => `
+        <div class="field">
+          <span class="field-label">${label}<small>${hint}</small></span>
+          <input type="text" class="mono" data-k="hh" data-f="${field}" value="${esc(d.hh[field])}" inputmode="${mode}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+          <div class="tokens">
+            ${tokens.map((t) => `<button class="tok" data-tok="${esc(t)}" data-target="${field}">${esc(t)}</button>`).join('')}
+            <button class="tok tok-bs" data-tok="BS" data-target="${field}" aria-label="1文字消す">⌫</button>
+          </div>
+        </div>`;
+
+      const preview = {
+        rfi: () => {
+          const r = num(d.rfi.amount) / d.rfi.rate.bb;
+          return Number.isFinite(r) && r > 0 ? `= ${fmtRatio(r)}bb` : '';
+        },
+        threebet: () => {
+          const r = num(d.threebet.amount) / num(d.threebet.openAmount);
+          return Number.isFinite(r) && r > 0 ? `= ${fmtRatio(r)}x${d.threebet.cc > 0 ? `（cc:${d.threebet.cc}）` : ''}` : '';
+        },
+      };
+
+      const head = (k) => `<div class="hh-sec-head"><h2>${KIND_LABEL[k]}</h2>${!edit && touched[k]() ? `<button class="link" data-act="clear" data-k="${k}">クリア</button>` : ''}</div>`;
+
+      const sectionHTML = {
+        rfi: () => `
+          <section class="hh-sec" data-sec="rfi">
+            ${head('rfi')}
+            <div class="field"><span class="field-label">ポジション</span>${seg('rfi', 'position', POSITIONS)}</div>
+            ${amountInput('rfi', 'amount', 'オープン額', 'rfi')}
+            <div class="field"><span class="field-label">ハンド</span>${slots('rfi', 'cards', 2, 'タップして選択（0〜2枚）')}</div>
+            <div class="field"><span class="field-label">レート</span>${rateChips('rfi')}</div>
+          </section>`,
+        threebet: () => `
+          <section class="hh-sec" data-sec="threebet">
+            ${head('threebet')}
+            <div class="field"><span class="field-label">ポジション</span>${seg('threebet', 'position', TB_POSITIONS)}</div>
+            ${amountInput('threebet', 'openAmount', '相手のopen額')}
+            <div class="tb-row">
+              ${amountInput('threebet', 'amount', '3bet額', 'threebet')}
+              <div class="field field-cc">
+                <span class="field-label">cc</span>
+                <div class="stepper">
+                  <button data-act="cc" data-v="-1" aria-label="減らす">−</button>
+                  <input type="text" inputmode="numeric" maxlength="1" data-k="threebet" data-f="cc" value="${d.threebet.cc}">
+                  <button data-act="cc" data-v="1" aria-label="増やす">＋</button>
+                </div>
+              </div>
+            </div>
+            <div class="field"><span class="field-label">ハンド</span>${slots('threebet', 'cards', 2, 'タップして選択（0〜2枚）')}</div>
+            <div class="field"><span class="field-label">レート</span>${rateChips('threebet')}</div>
+          </section>`,
+        hh: () => `
+          <section class="hh-sec" data-sec="hh">
+            ${head('hh')}
+            <div class="field">
+              <div class="field-label-row">
+                <span class="field-label">シチュエーション</span>
+                <button class="check ${d.hh.multiway ? 'on' : ''}" data-act="multiway" role="checkbox" aria-checked="${d.hh.multiway}"><span class="pick-box">${icon.check}</span>マルチウェイ</button>
+              </div>
+              ${seg('hh', 'situation', SITUATIONS)}
+            </div>
+            <div class="field"><span class="field-label">プレイヤーのポジション</span>${seg('hh', 'heroPos', POSITIONS)}</div>
+            <div class="field"><span class="field-label">PFアクション</span>${seg('hh', 'pfAction', PF_ACTIONS)}</div>
+            <div class="field"><span class="field-label">相手のポジション<small>（複数選択可）</small></span>
+              <div class="seg seg-wrap">
+                ${POSITIONS.map((p) => `<button class="${d.hh.villainPos.includes(p) ? 'on' : ''}" data-act="pickm" data-v="${p}">${p}</button>`).join('')}
+              </div>
+            </div>
+            <div class="field"><span class="field-label">ボード<em class="req">3〜5枚</em></span>${slots('hh', 'board', 5, '')}</div>
+            <div class="field"><span class="field-label">プレイヤーのハンド</span>${slots('hh', 'cards', 2, 'タップして選択（0〜2枚）')}</div>
+            ${tokenInput('action', 'アクション', ACTION_TOKENS, 'numeric', '（r c x b AI 数字 -）')}
+            ${tokenInput('note', '備考', NOTE_TOKENS, 'text', '（F T R / sn st mt lt r c x b）')}
+            <div class="hh-preview"><span class="field-label">表示</span><div id="hh-prev">${touched.hh() ? hhLineHTML(d.hh) : '<span class="hint">入力するとここに1行で表示されます</span>'}</div></div>
+          </section>`,
+      };
+
+      const refreshButtons = () => { saveBtn.disabled = edit ? false : !anyTouched(); };
+      const refreshHead = (k) => {
+        const h = body.querySelector(`[data-sec="${k}"] .hh-sec-head`);
+        if (h) h.outerHTML = head(k);
+      };
+      const refreshLive = (k) => {
+        for (const key of Object.keys(preview)) {
+          const p = body.querySelector(`[data-preview="${key}"]`);
+          if (p) p.textContent = preview[key]();
+        }
+        const hp = body.querySelector('#hh-prev');
+        if (hp) hp.innerHTML = touched.hh() ? hhLineHTML(d.hh) : '<span class="hint">入力するとここに1行で表示されます</span>';
+        if (k && !edit) refreshHead(k);
+        refreshButtons();
+      };
+      const draw = () => {
+        const y = scroller.scrollTop;
+        body.innerHTML = sections.map((k) => sectionHTML[k]()).join('') +
+          (edit ? `<button class="btn btn-block btn-danger-outline" data-act="delete">この${KIND_LABEL[edit.kind]}を削除</button>` : '');
+        scroller.scrollTop = y;
+        refreshButtons();
+      };
+      draw();
+
+      // テキスト入力（再描画せずにプレビューだけ更新してフォーカスを保つ）
+      body.addEventListener('input', (e) => {
+        const t = e.target;
+        const { k, f } = t.dataset;
+        if (!f) return;
+        let v = t.value;
+        if (k === 'hh') v = f === 'action' ? sanitizeAction(v) : sanitizeNote(v);
+        else if (f === 'cc') v = v.replace(/\D/g, '').slice(-1) || '';
+        else v = v.replace(/[^\d.]/g, '');
+        if (v !== t.value) t.value = v;
+        d[k][f] = f === 'cc' ? Number(v || 0) : v;
+        refreshLive(k);
+      });
+      body.addEventListener('focusout', (e) => {
+        if (e.target.dataset.f === 'cc' && e.target.value === '') e.target.value = '0';
+      });
+      body.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !e.isComposing) { e.preventDefault(); e.target.blur(); }
+      });
+
+      // 記号ボタン：入力欄からフォーカスを奪わない
+      body.addEventListener('mousedown', (e) => { if (e.target.closest('[data-tok]')) e.preventDefault(); });
+      body.addEventListener('click', (e) => {
+        const tk = e.target.closest('[data-tok]');
+        if (!tk) return;
+        const input = body.querySelector(`input[data-k="hh"][data-f="${tk.dataset.target}"]`);
+        const focused = document.activeElement === input;
+        const start = focused ? input.selectionStart : input.value.length;
+        const end = focused ? input.selectionEnd : input.value.length;
+        if (tk.dataset.tok === 'BS') {
+          if (start === end && start > 0) input.setRangeText('', start - 1, end, 'end');
+          else input.setRangeText('', start, end, 'end');
+        } else {
+          input.setRangeText(tk.dataset.tok, start, end, 'end');
+        }
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+
+      el.addEventListener('click', async (e) => {
+        if (e.target.closest('[data-tok]')) return;
+        const b = e.target.closest('[data-act]');
+        if (!b) return;
+        const k = b.dataset.k;
+        const f = b.dataset.f;
+        switch (b.dataset.act) {
+          case 'cancel': close(); break;
+          case 'pick':
+            d[k][f] = d[k][f] === b.dataset.v ? null : b.dataset.v;
+            draw();
+            break;
+          case 'multiway':
+            d.hh.multiway = !d.hh.multiway;
+            draw();
+            break;
+          case 'pickm': {
+            const v = b.dataset.v;
+            const arr = d.hh.villainPos;
+            if (arr.includes(v)) arr.splice(arr.indexOf(v), 1);
+            else {
+              arr.push(v);
+              if (arr.length === 2) d.hh.multiway = true; // 2人以上になったら自動でマルチウェイON
+            }
+            d.hh.villainPos = POSITIONS.filter((p) => arr.includes(p));
+            draw();
+            break;
+          }
+          case 'cc':
+            d.threebet.cc = Math.min(9, Math.max(0, d.threebet.cc + Number(b.dataset.v)));
+            body.querySelector('[data-f="cc"]').value = d.threebet.cc;
+            refreshLive('threebet');
+            break;
+          case 'cards': {
+            const isBoard = k === 'hh' && f === 'board';
+            // HHではボードとハンドで同じカードを使えない
+            const other = k === 'hh' ? d.hh[isBoard ? 'cards' : 'board'] : [];
+            openCardPicker({
+              title: isBoard ? 'HH：ボード' : `${KIND_LABEL[k]}：${k === 'hh' ? 'プレイヤーのハンド' : 'ハンド'}`,
+              min: isBoard ? 3 : 0,
+              max: isBoard ? 5 : 2,
+              selected: d[k][f],
+              disabled: other,
+              autoClose: !isBoard,
+              onDone: (cards) => { d[k][f] = cards; draw(); },
+            });
+            break;
+          }
+          case 'rate': {
+            const r = state.rates.find((x) => x.id === b.dataset.id);
+            if (r) d[k].rate = { sb: r.sb, bb: r.bb, ante: r.ante };
+            draw();
+            break;
+          }
+          case 'rate-add':
+            openRateForm((r) => { d[k].rate = { sb: r.sb, bb: r.bb, ante: r.ante }; draw(); });
+            break;
+          case 'clear':
+            d[k] = emptyOf[k](d[k].rate);
+            draw();
+            break;
+          case 'delete': {
+            const ok = await confirmDialog({ title: `この${KIND_LABEL[edit.kind]}を削除しますか？`, okText: '削除', danger: true });
+            if (!ok) break;
+            player[edit.kind] = player[edit.kind].filter((x) => x.id !== edit.id);
+            player.updatedAt = Date.now();
+            commit();
+            close({ force: true });
+            toast('削除しました');
+            onSaved?.();
+            break;
+          }
+          case 'save': {
+            const errs = errors();
+            if (errs.length) { toast(errs[0]); break; }
+            const now = Date.now();
+            const data = {
+              rfi: () => ({ position: d.rfi.position, amount: num(d.rfi.amount), cards: [...d.rfi.cards], rate: { ...d.rfi.rate } }),
+              threebet: () => ({
+                position: d.threebet.position, openAmount: num(d.threebet.openAmount), amount: num(d.threebet.amount),
+                cc: Number(d.threebet.cc) || 0, cards: [...d.threebet.cards], rate: { ...d.threebet.rate },
+              }),
+              hh: () => {
+                const h = d.hh;
+                return {
+                  situation: h.situation, multiway: !!h.multiway, heroPos: h.heroPos, pfAction: h.pfAction, villainPos: [...h.villainPos],
+                  board: [...h.board], cards: [...h.cards], action: h.action.trim(), note: h.note.trim(),
+                };
+              },
+            };
+            const prefix = { rfi: 'r', threebet: 'b', hh: 'h' };
+            const added = [];
+            if (edit) Object.assign(entry, data[edit.kind]());
+            else {
+              for (const k2 of sections) {
+                if (!touched[k2]()) continue;
+                player[k2].push({ id: uid(prefix[k2]), ...data[k2](), at: now });
+                added.push(k2 === 'rfi' ? 'RFI' : k2 === 'threebet' ? '3bet' : 'HH');
+              }
+            }
+            player.updatedAt = now;
+            commit();
+            close({ force: true });
+            toast(edit ? '保存しました' : `${added.join('・')}を追加しました`);
+            onSaved?.();
+            break;
+          }
+        }
+      });
+    },
+  });
+}
+
+/** その場でレートを追加する小さなダイアログ */
+export function openRateForm(onAdded) {
+  openSheet({
+    kind: 'dialog',
+    render(el, close) {
+      el.innerHTML = `
+        <h2 class="dlg-title">レートを追加</h2>
+        <form class="rate-form">
+          <label><span>SB</span><input type="text" inputmode="decimal" name="sb" placeholder="100"></label>
+          <span class="rate-sep">-</span>
+          <label><span>BB</span><input type="text" inputmode="decimal" name="bb" placeholder="200"></label>
+          <span class="rate-sep">/</span>
+          <label><span>BBante</span><input type="text" inputmode="decimal" name="ante" placeholder="0"></label>
+        </form>
+        <div class="dlg-btns">
+          <button class="btn" data-r="0">キャンセル</button>
+          <button class="btn btn-primary" data-r="1">追加</button>
+        </div>`;
+      const f = el.querySelector('form');
+      setTimeout(() => f.sb.focus(), 200);
+      f.addEventListener('input', (e) => { e.target.value = e.target.value.replace(/[^\d.]/g, ''); });
+      const submit = () => {
+        const sb = Number(f.sb.value || 0);
+        const bb = Number(f.bb.value);
+        const ante = Number(f.ante.value || 0);
+        if (!(bb > 0)) { toast('BBを入力してください'); return; }
+        let r = state.rates.find((x) => sameRate(x, { sb, bb, ante }));
+        if (!r) {
+          r = { id: uid('rate'), sb, bb, ante };
+          state.rates.push(r);
+          commit();
+        }
+        onAdded(r);
+        close();
+      };
+      f.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
+      el.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-r]');
+        if (!b) return;
+        if (b.dataset.r === '1') submit(); else close();
+      });
+    },
+  });
+}

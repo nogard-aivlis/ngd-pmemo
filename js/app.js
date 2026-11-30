@@ -1,0 +1,165 @@
+// 起動・画面全体の制御
+import { state, load, subscribe, startDayWatcher, findPlayer, toggleSeated, deletePlayer, replaceState, commit } from './store.js';
+import { detailHTML } from './views/detail.js';
+import { listPaneHTML } from './views/list.js';
+import { openFilterSheet } from './views/filter.js';
+import { openEditor } from './views/editor.js';
+import { openHHEditor } from './views/hhEditor.js';
+import { openSystem } from './views/system.js';
+import { confirmDialog, toast, pushLayer, popLayer } from './ui.js';
+
+const ui = { tab: 'all', selectedId: null, detailOpen: false };
+const app = document.getElementById('app');
+const wide = window.matchMedia('(min-width: 600px)');
+
+function detailPaneHTML() {
+  const p = ui.selectedId && findPlayer(ui.selectedId);
+  if (!p) return `<div class="detail-empty"><p>プレイヤーを選択してください</p></div>`;
+  return detailHTML(p);
+}
+
+let lastDetailId = null;
+function render() {
+  // スクロール位置を保持して再描画（詳細の各セクションも個別に保持）
+  const listScroll = document.getElementById('list')?.scrollTop ?? 0;
+  const tabsScroll = document.getElementById('tabs')?.scrollLeft ?? 0;
+  const keep = {};
+  if (lastDetailId === ui.selectedId) {
+    app.querySelectorAll('[data-scroll-key]').forEach((el) => { keep[el.dataset.scrollKey] = el.scrollTop; });
+  }
+  lastDetailId = ui.selectedId;
+
+  app.className = `layout ${ui.detailOpen ? 'show-detail' : ''}`;
+  app.innerHTML = `
+    <section class="pane pane-list">${listPaneHTML(ui)}</section>
+    <section class="pane pane-detail">${detailPaneHTML()}</section>`;
+
+  const l = document.getElementById('list');
+  if (l) l.scrollTop = listScroll;
+  const t = document.getElementById('tabs');
+  if (t) t.scrollLeft = tabsScroll;
+  app.querySelectorAll('[data-scroll-key]').forEach((el) => { if (keep[el.dataset.scrollKey]) el.scrollTop = keep[el.dataset.scrollKey]; });
+}
+
+function openDetail(id) {
+  ui.selectedId = id;
+  if (!wide.matches && !ui.detailOpen) {
+    ui.detailOpen = true;
+    pushLayer(() => { ui.detailOpen = false; render(); });
+  }
+  render();
+}
+
+const later = (step) => toast(`この画面はステップ${step}で作成します`);
+
+
+app.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  const id = b.closest('[data-id]')?.dataset.id;
+  const p = id && findPlayer(id);
+  switch (b.dataset.act) {
+    case 'tab': {
+      ui.tab = b.dataset.tab;
+      render();
+      document.getElementById('list').scrollTop = 0;
+      document.querySelector('.tab.active')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+      break;
+    }
+    case 'open': openDetail(id); break;
+    case 'seat': if (p) toggleSeated(p); break;
+    case 'del': {
+      if (!p) break;
+      const ok = await confirmDialog({
+        title: `「${p.name}」を削除しますか？`,
+        message: 'RFI・3bet・HH・メモもすべて削除され、元に戻せません。',
+        okText: '削除',
+        danger: true,
+      });
+      if (ok) {
+        if (ui.selectedId === id) ui.selectedId = null;
+        deletePlayer(id);
+        if (ui.detailOpen && !ui.selectedId) popLayer();
+        toast('削除しました');
+      }
+      break;
+    }
+    case 'filter': openFilterSheet(); break;
+    case 'back': popLayer(); break;
+    case 'add':
+      openEditor({
+        presetAffId: ui.tab.startsWith('aff:') ? ui.tab.slice(4) : null,
+        onSaved: (newId) => { ui.selectedId = newId; render(); },
+      });
+      break;
+    case 'edit': if (p) openEditor({ playerId: id }); break;
+    case 'hh': if (p) openHHEditor({ playerId: id }); break;
+    case 'entry':
+      if (suppressClick) { suppressClick = false; break; }
+      if (p) openHHEditor({ playerId: id, edit: { kind: b.dataset.kind, id: b.dataset.eid } });
+      break;
+    case 'add-sec': if (p) openHHEditor({ playerId: id, only: b.dataset.kind }); break;
+    case 'system': openSystem(); break;
+  }
+});
+
+// ---------- 詳細のエントリを長押しで削除 ----------
+const KIND_NAME = { rfi: 'RFI', threebet: '3bet', hh: 'HH' };
+let pressTimer = null;
+let pressStart = null;
+let suppressClick = false;
+const cancelPress = () => { clearTimeout(pressTimer); pressTimer = null; app.querySelector('.dt-row.pressing')?.classList.remove('pressing'); };
+
+app.addEventListener('pointerdown', (e) => {
+  const row = e.target.closest('[data-act="entry"]');
+  if (!row) return;
+  suppressClick = false;
+  pressStart = { x: e.clientX, y: e.clientY };
+  row.classList.add('pressing');
+  pressTimer = setTimeout(async () => {
+    cancelPress();
+    suppressClick = true;
+    navigator.vibrate?.(25);
+    const id = row.closest('[data-id]')?.dataset.id;
+    const p = findPlayer(id);
+    const kind = row.dataset.kind;
+    if (!p) return;
+    const ok = await confirmDialog({ title: `この${KIND_NAME[kind]}を削除しますか？`, okText: '削除', danger: true });
+    if (!ok) return;
+    p[kind] = p[kind].filter((x) => x.id !== row.dataset.eid);
+    p.updatedAt = Date.now();
+    commit();
+    toast('削除しました');
+  }, 500);
+});
+app.addEventListener('pointermove', (e) => {
+  if (pressTimer && pressStart && Math.hypot(e.clientX - pressStart.x, e.clientY - pressStart.y) > 10) cancelPress();
+});
+['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => app.addEventListener(t, () => { if (pressTimer) cancelPress(); }));
+app.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-act="entry"]')) e.preventDefault(); });
+
+wide.addEventListener('change', () => {
+  // Foldを開閉したときの切り替え
+  if (wide.matches && ui.detailOpen) popLayer();
+  render();
+});
+
+async function boot() {
+  await load();
+  const params = new URLSearchParams(location.search);
+  if (params.has('demo')) {
+    const { demoState } = await import('./demo.js');
+    replaceState(demoState(), { persist: false });
+    if (params.get('demo') === 'sel') ui.selectedId = state.players[0]?.id;
+    if (params.get('tab')) ui.tab = params.get('tab');
+  }
+  subscribe(render);
+  startDayWatcher();
+  render();
+}
+boot();
+
+// オフライン対応（Service Worker）
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW', e)));
+}

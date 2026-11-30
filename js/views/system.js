@@ -1,0 +1,257 @@
+// システム画面
+import { state, commit, businessDay } from '../store.js';
+import { esc, rateLabel } from '../format.js';
+import { icon } from '../icons.js';
+import { openSheet, confirmDialog, promptDialog, toast } from '../ui.js';
+import { openRateForm } from './hhEditor.js';
+import { downloadBackup, canShareFile, shareBackup, readBackup, applyBackup } from '../backup.js';
+
+const up = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>';
+const down = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
+
+function page(title, renderBody, onClick, onMount) {
+  openSheet({
+    kind: 'page',
+    render(el, close) {
+      el.innerHTML = `
+        <header class="page-bar">
+          <button class="ic" data-act="close" aria-label="戻る">${icon.back}</button>
+          <h1>${title}</h1>
+        </header>
+        <div class="page-body scroll"><div class="page-inner" id="sys-body"></div></div>`;
+      const body = el.querySelector('#sys-body');
+      const draw = () => { body.innerHTML = renderBody(); };
+      draw();
+      el.addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-act]');
+        if (!b) return;
+        if (b.dataset.act === 'close') { close(); return; }
+        await onClick(b, draw);
+      });
+      onMount?.(el, close, draw);
+    },
+  });
+}
+
+// ---------- トップ ----------
+export function openSystem() {
+  page('システム', () => `
+    <div class="sys-group">
+      <button class="sys-row" data-act="tags"><span>タグの編集</span><em>${state.tags.length}件</em>${icon.chevron}</button>
+      <button class="sys-row" data-act="affs"><span>所属の編集</span><em>${state.affiliations.length}件</em>${icon.chevron}</button>
+      <button class="sys-row" data-act="rates"><span>レートの編集</span><em>${esc(rateLabel(state.rates.find((r) => r.id === state.defaultRateId), true))}</em>${icon.chevron}</button>
+    </div>
+    <div class="sys-group">
+      <div class="sys-row sys-row-static">
+        <span>日付の切り替え時刻<small>同卓★のリセットと履歴の日付区切り</small></span>
+        <div class="stepper">
+          <button data-act="hour" data-v="-1" aria-label="早く">−</button>
+          <span class="stepper-val">${state.settings.dayStartHour}:00</span>
+          <button data-act="hour" data-v="1" aria-label="遅く">＋</button>
+        </div>
+      </div>
+    </div>
+    <div class="sys-group">
+      <button class="sys-row" data-act="backup"><span>バックアップ</span><em>書き出し・読み込み</em>${icon.chevron}</button>
+    </div>
+    <p class="sys-foot">NGD P-Memo ／ データはこの端末の中だけに保存されています</p>`,
+  async (b, draw) => {
+    switch (b.dataset.act) {
+      case 'tags': openNameList('tags', draw); break;
+      case 'affs': openNameList('affs', draw); break;
+      case 'rates': openRates(draw); break;
+      case 'hour': {
+        const before = businessDay();
+        state.settings.dayStartHour = (state.settings.dayStartHour + Number(b.dataset.v) + 24) % 24;
+        // 切り替え時刻の変更で営業日が変わっても、今日の★は維持する
+        const after = businessDay();
+        if (before !== after) {
+          state.players.forEach((p) => { if (p.seatedDay === before) p.seatedDay = after; });
+          state.history.forEach((h) => { if (h.day === before) h.day = after; });
+        }
+        commit();
+        draw();
+        break;
+      }
+      case 'backup': openBackup(draw); break;
+    }
+  });
+}
+
+// ---------- タグ・所属の編集（名前変更・並び替え・削除） ----------
+function openNameList(type, refreshParent) {
+  const isTag = type === 'tags';
+  const label = isTag ? 'タグ' : '所属';
+  const list = () => (isTag ? state.tags : state.affiliations);
+  const field = isTag ? 'tagIds' : 'affiliationIds';
+  const usage = (id) => state.players.filter((p) => p[field].includes(id)).length;
+
+  page(`${label}の編集`, () => {
+    const items = list();
+    return `
+      <p class="hint sys-note">名前をタップで変更、矢印で表示順を変更できます。${isTag ? '' : 'この順番で一覧のタブに並びます。'}</p>
+      <div class="sys-group">
+        ${items.length ? items.map((it, i) => `
+          <div class="sys-row sys-item">
+            <button class="sys-name" data-act="rename" data-id="${it.id}"><span>${esc(it.name)}</span><em>${usage(it.id)}人</em></button>
+            <button class="ic ic-sm" data-act="up" data-id="${it.id}" ${i === 0 ? 'disabled' : ''} aria-label="上へ">${up}</button>
+            <button class="ic ic-sm" data-act="down" data-id="${it.id}" ${i === items.length - 1 ? 'disabled' : ''} aria-label="下へ">${down}</button>
+            <button class="ic ic-sm" data-act="del" data-id="${it.id}" aria-label="削除">${icon.trash}</button>
+          </div>`).join('') : `<div class="dt-none">${label}はまだありません（プレイヤーの追加・編集画面で作れます）</div>`}
+      </div>`;
+  }, async (b, draw) => {
+    const arr = list();
+    const i = arr.findIndex((x) => x.id === b.dataset.id);
+    if (i < 0) return;
+    const it = arr[i];
+    switch (b.dataset.act) {
+      case 'rename': {
+        const name = await promptDialog({ title: `${label}名の変更`, value: it.name, okText: '変更' });
+        if (name == null || name === it.name) return;
+        if (!name) { toast('名前を入力してください'); return; }
+        if (arr.some((x) => x.name === name)) { toast(`同じ名前の${label}があります`); return; }
+        it.name = name;
+        break;
+      }
+      case 'up': if (i > 0) [arr[i - 1], arr[i]] = [arr[i], arr[i - 1]]; break;
+      case 'down': if (i < arr.length - 1) [arr[i + 1], arr[i]] = [arr[i], arr[i + 1]]; break;
+      case 'del': {
+        const n = usage(it.id);
+        if (!isTag) {
+          // 所属は0個にできないので、その所属しか持たない人がいたら削除しない
+          const only = state.players.filter((p) => p.affiliationIds.length === 1 && p.affiliationIds[0] === it.id);
+          if (only.length) {
+            await confirmDialog({
+              title: `「${it.name}」は削除できません`,
+              message: `この所属しか持っていないプレイヤーが${only.length}人います（${only.slice(0, 3).map((p) => p.name).join('、')}${only.length > 3 ? ' など' : ''}）。先にそのプレイヤーの所属を変更してください。`,
+              okText: 'OK',
+              alert: true,
+            });
+            return;
+          }
+        }
+        const ok = await confirmDialog({
+          title: `「${it.name}」を削除しますか？`,
+          message: n ? `${n}人のプレイヤーからこの${label}が外れます。` : '',
+          okText: '削除',
+          danger: true,
+        });
+        if (!ok) return;
+        arr.splice(i, 1);
+        state.players.forEach((p) => { p[field] = p[field].filter((x) => x !== it.id); });
+        if (isTag) state.settings.tagFilter = state.settings.tagFilter.filter((x) => x !== it.id);
+        toast('削除しました');
+        break;
+      }
+    }
+    commit();
+    draw();
+    refreshParent();
+  });
+}
+
+// ---------- レートの編集 ----------
+function openRates(refreshParent) {
+  page('レートの編集', () => `
+    <p class="hint sys-note">「SB-BB/BBante」の組み合わせです。タップした行がデフォルトになり、HH編集画面で最初に選ばれます。</p>
+    <div class="sys-group">
+      ${state.rates.map((r) => `
+        <div class="sys-row sys-item">
+          <button class="sys-name" data-act="default" data-id="${r.id}">
+            <span class="radio ${r.id === state.defaultRateId ? 'on' : ''}"></span>
+            <span>${esc(rateLabel(r, true))}</span>
+            ${r.id === state.defaultRateId ? '<em class="badge">デフォルト</em>' : ''}
+          </button>
+          <button class="ic ic-sm" data-act="del" data-id="${r.id}" ${state.rates.length <= 1 ? 'disabled' : ''} aria-label="削除">${icon.trash}</button>
+        </div>`).join('')}
+    </div>
+    <button class="btn btn-block" data-act="add">＋ レートを追加</button>`,
+  async (b, draw) => {
+    const id = b.dataset.id;
+    switch (b.dataset.act) {
+      case 'default': state.defaultRateId = id; break;
+      case 'add':
+        openRateForm(() => { draw(); refreshParent(); });
+        return;
+      case 'del': {
+        if (state.rates.length <= 1) return;
+        const r = state.rates.find((x) => x.id === id);
+        const ok = await confirmDialog({
+          title: `「${rateLabel(r, true)}」を削除しますか？`,
+          message: '入力済みのRFI・3betの倍率は変わりません。',
+          okText: '削除',
+          danger: true,
+        });
+        if (!ok) return;
+        state.rates = state.rates.filter((x) => x.id !== id);
+        if (state.defaultRateId === id) state.defaultRateId = state.rates[0].id;
+        break;
+      }
+    }
+    commit();
+    draw();
+    refreshParent();
+  });
+}
+
+// ---------- バックアップ ----------
+function fmtDateTime(t) {
+  if (!t) return 'まだありません';
+  const d = new Date(t);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function openBackup(refreshParent) {
+  page('バックアップ', () => `
+    <div class="sys-group">
+      <div class="sys-row sys-row-static"><span>前回の書き出し</span><em>${fmtDateTime(state.settings.lastBackupAt)}</em></div>
+      <div class="sys-row sys-row-static"><span>プレイヤー数</span><em>${state.players.length}人</em></div>
+    </div>
+    <h3 class="sys-h">書き出し</h3>
+    <div class="sys-group">
+      <button class="sys-row" data-act="download"><span>ファイルとして保存<small>端末の「ダウンロード」フォルダに保存します</small></span>${icon.chevron}</button>
+      ${canShareFile() ? `<button class="sys-row" data-act="share"><span>共有して保存<small>Googleドライブなど、共有先のアプリに保存します</small></span>${icon.chevron}</button>` : ''}
+    </div>
+    <h3 class="sys-h">読み込み</h3>
+    <div class="sys-group">
+      <label class="sys-row" for="backup-file"><span>バックアップから復元<small>今入っているデータは削除され、ファイルの内容に置き換わります</small></span>${icon.chevron}</label>
+      <input type="file" id="backup-file" accept=".json,application/json" hidden>
+    </div>
+    <p class="hint sys-note">機種変更やアプリの入れ直しのときは、書き出したファイルを新しい端末で読み込むと元に戻せます。<br><b class="warn">注意：復元すると、今入っている元のデータはすべて削除されます。</b>必要なら先に「ファイルとして保存」で書き出してください。</p>`,
+  async (b, draw) => {
+    try {
+      if (b.dataset.act === 'download') { downloadBackup(); toast('保存しました'); }
+      if (b.dataset.act === 'share') { await shareBackup(); }
+    } catch (e) {
+      if (e?.name !== 'AbortError') toast('書き出しに失敗しました');
+    }
+    draw();
+    refreshParent();
+  },
+  // ファイル選択は change で拾う
+  (el, close) => {
+    el.addEventListener('change', async (e) => {
+      if (e.target.id !== 'backup-file') return;
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      try {
+        const { state: s, exportedAt } = await readBackup(file);
+        const ok = await confirmDialog({
+          title: 'このバックアップで置き換えますか？',
+          message: `ファイル：${file.name}\n書き出し日時：${fmtDateTime(exportedAt)}\nプレイヤー：${s.players.length}人\n\n今入っている元のデータ（${state.players.length}人）はすべて削除され、元に戻せません。必要なら先に書き出しをしてください。`,
+          okText: '置き換える',
+          danger: true,
+        });
+        if (!ok) return;
+        applyBackup(s);
+        refreshParent();
+        close();
+        toast('復元しました');
+      } catch (err) {
+        await confirmDialog({ title: '読み込めませんでした', message: err.message, okText: 'OK', alert: true });
+      }
+    });
+  });
+}

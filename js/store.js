@@ -1,0 +1,201 @@
+// データの保持・保存・日付処理
+// 保存先: 端末内の IndexedDB（外部送信なし）
+
+export const HISTORY_DAYS = 90;
+export const POSITIONS = ['EP', 'MP', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
+export const TB_POSITIONS = ['IP', 'OOP', 'bvb'];
+export const SITUATIONS = ['SRP', '3BP', '4BP+', 'iso', 'L'];
+export const PF_ACTIONS = ['o', 'c'];
+
+/*
+ データ構造
+ state = {
+   version,
+   players: [{
+     id, name,
+     affiliationIds: [id...]   // 1個以上
+     tagIds: [id...],
+     traits: ['', '', ''],     // 特徴3行
+     appearance, memo,
+     seatedDay: 'YYYY-MM-DD' | null,   // 同卓ONにした営業日。今日の営業日と一致すればON
+     rfi:      [{ id, position, amount, cards:[], rate:{sb,bb,ante}, at }],
+     threebet: [{ id, position, openAmount, amount, cc, cards:[], rate:{sb,bb,ante}, at }],  // cc: コール人数(0-9)
+     hh:       [{ id, situation, multiway, heroPos, pfAction, villainPos:[...], board:[], cards:[], action, note, at }],
+     createdAt, updatedAt
+   }],
+   affiliations: [{ id, name }],   // 配列順 = 表示順
+   tags:         [{ id, name }],   // 配列順 = 表示順
+   rates:        [{ id, sb, bb, ante }],
+   defaultRateId,
+   history:      [{ day:'YYYY-MM-DD', playerId, at }],  // 同じ日・同じ人は1件
+   settings: { dayStartHour, seatedOnly, sort:'abc'|'updated', tagFilter:[tagId...] }
+ }
+ カードは "As" "Td" "8h" "3c" の形式（ランク + スート s/h/d/c）
+ レートは入力時の値をコピーして持つので、後でレートを削除しても数値は崩れない
+*/
+
+export function defaultState() {
+  return {
+    version: 1,
+    players: [],
+    affiliations: [],
+    tags: [],
+    rates: [{ id: 'r_default', sb: 100, bb: 200, ante: 0 }],
+    defaultRateId: 'r_default',
+    history: [],
+    settings: { dayStartHour: 5, seatedOnly: false, sort: 'abc', tagFilter: [], lastBackupAt: null },
+  };
+}
+
+export let state = defaultState();
+let persistEnabled = true;
+const listeners = new Set();
+
+export function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+function emit() { listeners.forEach((fn) => fn()); }
+
+// ---------- 保存 ----------
+const DB_NAME = 'poker-memo';
+const OS = 'kv';
+const KEY = 'state';
+
+function openDB() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(DB_NAME, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(OS);
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+
+async function readDB() {
+  const db = await openDB();
+  return new Promise((res, rej) => {
+    const t = db.transaction(OS).objectStore(OS).get(KEY);
+    t.onsuccess = () => res(t.result);
+    t.onerror = () => rej(t.error);
+  });
+}
+
+async function writeDB(value) {
+  const db = await openDB();
+  return new Promise((res, rej) => {
+    const tx = db.transaction(OS, 'readwrite');
+    tx.objectStore(OS).put(value, KEY);
+    tx.oncomplete = () => res();
+    tx.onerror = () => rej(tx.error);
+  });
+}
+
+export function migrate(raw) {
+  const d = defaultState();
+  const s = { ...d, ...raw, settings: { ...d.settings, ...(raw?.settings || {}) } };
+  s.players = (s.players || []).map((p) => ({
+    affiliationIds: [], tagIds: [], traits: ['', '', ''], appearance: '', memo: '',
+    seatedDay: null, rfi: [], threebet: [], hh: [], createdAt: Date.now(), updatedAt: Date.now(),
+    ...p,
+  }));
+  s.players.forEach((p) => p.threebet.forEach((e) => { if (e.cc == null) e.cc = 0; }));
+  s.players.forEach((p) => p.hh.forEach((h) => {
+    if (!Array.isArray(h.villainPos)) h.villainPos = h.villainPos ? [h.villainPos] : [];
+    if (h.multiway == null) h.multiway = false;
+  }));
+  if (!s.rates?.length) { s.rates = d.rates; s.defaultRateId = d.defaultRateId; }
+  if (!s.rates.some((r) => r.id === s.defaultRateId)) s.defaultRateId = s.rates[0].id;
+  return s;
+}
+
+export async function load() {
+  try {
+    const v = await readDB();
+    if (v) state = migrate(v);
+  } catch (e) { console.error('load failed', e); }
+  pruneHistory();
+  try { navigator.storage?.persist?.(); } catch { /* noop */ }
+}
+
+/** デモ表示などで中身を差し替える（persist=false なら保存しない） */
+export function replaceState(s, { persist = true } = {}) {
+  state = migrate(s);
+  persistEnabled = persist;
+  pruneHistory();
+  commit();
+}
+
+let saveTimer = null;
+export function flush() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  if (!persistEnabled) return Promise.resolve();
+  return writeDB(JSON.parse(JSON.stringify(state))).catch((e) => console.error('save failed', e));
+}
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flush, 250);
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden && saveTimer) flush(); });
+
+/** 変更を確定：保存予約＋再描画 */
+export function commit() { scheduleSave(); emit(); }
+
+// ---------- ID ----------
+export function uid(prefix = 'x') {
+  return prefix + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+
+// ---------- 日付（営業日：設定時刻で日付が切り替わる） ----------
+export function ymd(t) {
+  return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+}
+export function businessDay(d = new Date()) {
+  const h = state.settings.dayStartHour;
+  return ymd(new Date(d.getTime() - h * 3600000));
+}
+function dayToDate(day) {
+  const [y, m, dd] = day.split('-').map(Number);
+  return new Date(y, m - 1, dd, 12);
+}
+export function pruneHistory() {
+  const cutoff = dayToDate(businessDay());
+  cutoff.setDate(cutoff.getDate() - (HISTORY_DAYS - 1));
+  const c = ymd(cutoff);
+  state.history = state.history.filter((h) => h.day >= c);
+}
+
+// 日付の切り替わりを監視して再描画（同卓の自動OFF）
+let lastDay = null;
+export function startDayWatcher() {
+  lastDay = businessDay();
+  const check = () => {
+    const d = businessDay();
+    if (d !== lastDay) { lastDay = d; pruneHistory(); commit(); }
+  };
+  setInterval(check, 30000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+}
+
+// ---------- プレイヤー操作 ----------
+export const findPlayer = (id) => state.players.find((p) => p.id === id);
+export const isSeated = (p) => p.seatedDay === businessDay();
+
+export function toggleSeated(p) {
+  if (isSeated(p)) {
+    p.seatedDay = null; // 履歴は残す
+  } else {
+    const day = businessDay();
+    p.seatedDay = day;
+    if (!state.history.some((h) => h.day === day && h.playerId === p.id)) {
+      state.history.push({ day, playerId: p.id, at: Date.now() });
+    }
+  }
+  commit();
+}
+
+export function deletePlayer(id) {
+  state.players = state.players.filter((p) => p.id !== id);
+  state.history = state.history.filter((h) => h.playerId !== id);
+  commit();
+}
+
+export const affName = (id) => state.affiliations.find((a) => a.id === id)?.name ?? '';
+export const tagName = (id) => state.tags.find((t) => t.id === id)?.name ?? '';
