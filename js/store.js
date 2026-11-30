@@ -19,6 +19,7 @@ export const PF_ACTIONS = ['o', 'c'];
      appearance, memo,
      seatedDay: 'YYYY-MM-DD' | null,   // 同卓ONにした営業日。今日の営業日と一致すればON
      rfi:      [{ id, position, amount, cards:[], rate:{sb,bb,ante}, at }],
+     coldcall: [{ id, position, amount, three, cards:[], rate:{sb,bb,ante}, at }],  // cc：amount は相手のオープン額。three=true なら3cc（amount は相手の3bet額）
      threebet: [{ id, position, openAmount, amount, cc, cards:[], rate:{sb,bb,ante}, at }],  // cc: コール人数(0-9)
      hh:       [{ id, situation, multiway, heroPos, pfAction, villainPos:[...], board:[], cards:[], action, note, at }],
      createdAt, updatedAt
@@ -92,7 +93,7 @@ export function migrate(raw) {
   const s = { ...d, ...raw, settings: { ...d.settings, ...(raw?.settings || {}) } };
   s.players = (s.players || []).map((p) => ({
     affiliationIds: [], tagIds: [], traits: ['', '', ''], appearance: '', memo: '',
-    seatedDay: null, rfi: [], threebet: [], hh: [], createdAt: Date.now(), updatedAt: Date.now(),
+    seatedDay: null, rfi: [], coldcall: [], threebet: [], hh: [], createdAt: Date.now(), updatedAt: Date.now(),
     ...p,
   }));
   s.players.forEach((p) => p.threebet.forEach((e) => { if (e.cc == null) e.cc = 0; }));

@@ -21,7 +21,7 @@ export function demoState() {
     { id: 't4', name: 'タイト' },
   ];
   const now = Date.now();
-  const P = (o) => ({ traits: ['', '', ''], appearance: '', memo: '', seatedDay: null, rfi: [], threebet: [], hh: [], tagIds: [], createdAt: now, updatedAt: now, ...o });
+  const P = (o) => ({ traits: ['', '', ''], appearance: '', memo: '', seatedDay: null, rfi: [], coldcall: [], threebet: [], hh: [], tagIds: [], createdAt: now, updatedAt: now, ...o });
   s.players = [
     P({
       id: 'p1', name: 'たけし', affiliationIds: ['a1'], tagIds: ['t1', 't3'], seatedDay: today, updatedAt: now - 1000,
@@ -36,6 +36,11 @@ export function demoState() {
       hh: [
         { id: 'h1', situation: 'SRP', multiway: false, heroPos: 'LJ', pfAction: 'o', villainPos: ['BTN'], board: ['Kh', '7d', '2c', '9s', 'Jh'], cards: ['Ah', 'Qh'], action: 'xb33c-xx-b75c', note: 'R/mt', at: now - 3600000 },
         { id: 'h2', situation: '3BP', multiway: true, heroPos: 'CO', pfAction: 'c', villainPos: ['BTN', 'BB'], board: ['Ts', '9s', '4d'], cards: [], action: 'b25c', note: 'F', at: now - 7200000 },
+      ],
+      coldcall: [
+        { id: 'c1', position: 'BTN', amount: 500, cards: ['Js', 'Th'], rate: r },
+        { id: 'c2', position: 'BB', amount: 600, cards: ['5d', '5c'], rate: r },
+        { id: 'c3', position: 'BTN', amount: 1800, three: true, cards: ['Qs', 'Qc'], rate: r },
       ],
       threebet: [
         { id: 'b1', position: 'IP', openAmount: 500, amount: 1500, cc: 0, cards: ['Ad', 'Ac'], rate: r },

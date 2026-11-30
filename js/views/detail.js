@@ -16,12 +16,12 @@ const sortTB = (arr) => [...arr].sort((a, b) => r1(tbRatio(a)) - r1(tbRatio(b)) 
 const sitIdx = (h) => { const i = SITUATIONS.indexOf(h.situation); return i < 0 ? 99 : i; };
 const sortHH = (arr) => [...arr].sort((a, b) => sitIdx(a) - sitIdx(b) || newer(a, b));
 
-function section({ key, title, body, addKind = null }) {
+function section({ key, title, body, addKind = null, three = false }) {
   return `
     <section class="dt-sec" data-sec="${key}">
       <header class="dt-sec-head">
         <h2>${title}</h2>
-        ${addKind ? `<button class="link dt-add" data-act="add-sec" data-kind="${addKind}" aria-label="追加">${icon.plus}<span>追加</span></button>` : ''}
+        ${addKind ? `<button class="link dt-add" data-act="add-sec" data-kind="${addKind}"${three ? ' data-three="1"' : ''} aria-label="追加">${icon.plus}<span>追加</span></button>` : ''}
       </header>
       <div class="dt-sec-body scroll" data-scroll-key="sec-${key}">${body}</div>
     </section>`;
@@ -29,10 +29,11 @@ function section({ key, title, body, addKind = null }) {
 
 const none = (msg = 'なし') => `<div class="dt-none">${msg}</div>`;
 
-function rfiRows(p) {
-  if (!p.rfi.length) return none();
-  return sortRFI(p.rfi).map((e) => `
-    <button class="dt-row" data-act="entry" data-kind="rfi" data-eid="${e.id}">
+function rfiRows(p, kind = 'rfi', filter = () => true) {
+  const list = p[kind].filter(filter);
+  if (!list.length) return none();
+  return sortRFI(list).map((e) => `
+    <button class="dt-row" data-act="entry" data-kind="${kind}" data-eid="${e.id}">
       <span class="dt-pos">${esc(e.position || '-')}</span>
       <span class="dt-main"><b>${fmtRatio(rfiRatio(e))}</b><small>bb</small><span class="dt-amt">${esc(e.amount)}</span></span>
       <span class="dt-hand">${e.cards.length ? handHTML(e.cards) : ''}</span>
@@ -85,10 +86,12 @@ export function detailHTML(p) {
         </div>
         ${section({ key: 'app', title: '外見', body: textBody(p.appearance, '未入力') })}
         ${section({ key: 'rfi', title: 'RFI', body: rfiRows(p), addKind: 'rfi' })}
+        ${section({ key: 'cc', title: 'cc', body: rfiRows(p, 'coldcall', (e) => !e.three), addKind: 'coldcall' })}
+        ${section({ key: 'cc3', title: '3cc', body: rfiRows(p, 'coldcall', (e) => e.three), addKind: 'coldcall', three: true })}
         ${section({ key: 'tb', title: '3bet', body: tbRows(p), addKind: 'threebet' })}
         ${section({ key: 'hh', title: 'HH', body: hhRows(p), addKind: 'hh' })}
         ${section({ key: 'memo', title: 'メモ', body: textBody(p.memo, '未入力') })}
-        <div class="dt-hint">RFI・3bet・HH はタップで編集、長押しで削除</div>
+        <div class="dt-hint">RFI・cc・3cc・3bet・HH はタップで編集、長押しで削除</div>
         <div class="list-pad"></div>
       </div>
     </div>`;

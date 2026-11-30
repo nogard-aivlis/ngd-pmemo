@@ -7,7 +7,7 @@ import { icon } from '../icons.js';
 import { openSheet, confirmDialog, toast } from '../ui.js';
 import { openCardPicker } from './cardPicker.js';
 
-const KIND_LABEL = { rfi: 'RFI情報', threebet: '3bet情報', hh: 'HH' };
+const KIND_LABEL = { rfi: 'RFI情報', coldcall: 'cc情報', threebet: '3bet情報', hh: 'HH' };
 const sameRate = (a, b) => a && b && +a.sb === +b.sb && +a.bb === +b.bb && +a.ante === +b.ante;
 const defaultRate = () => {
   const r = state.rates.find((x) => x.id === state.defaultRateId) || state.rates[0];
@@ -17,34 +17,39 @@ const num = (v) => (v === '' || v == null ? NaN : Number(v));
 
 const emptyOf = {
   rfi: (rate) => ({ position: null, amount: '', cards: [], rate: rate || defaultRate() }),
+  coldcall: (rate, three = false) => ({ position: null, amount: '', three, cards: [], rate: rate || defaultRate() }),  // three: 3cc（3betへのコールドコール）
   threebet: (rate) => ({ position: null, openAmount: '', amount: '', cc: 0, cards: [], rate: rate || defaultRate() }),
   hh: () => ({ situation: null, multiway: false, heroPos: null, pfAction: null, villainPos: [], board: [], cards: [], action: '', note: '' }),
 };
 
 /**
  * 追加：openHHEditor({ playerId })  ／ 1セクションだけ追加：openHHEditor({ playerId, only: 'rfi' })
- * 編集：openHHEditor({ playerId, edit: { kind: 'rfi'|'threebet'|'hh', id } })
+ * 編集：openHHEditor({ playerId, edit: { kind: 'rfi'|'coldcall'|'threebet'|'hh', id } })
  */
-export function openHHEditor({ playerId, edit = null, only = null, onSaved } = {}) {
+export function openHHEditor({ playerId, edit = null, only = null, three = false, onSaved } = {}) {
   const player = findPlayer(playerId);
   if (!player) return;
   const entry = edit ? player[edit.kind].find((x) => x.id === edit.id) : null;
   if (edit && !entry) return;
 
-  const d = { rfi: emptyOf.rfi(), threebet: emptyOf.threebet(), hh: emptyOf.hh() };
+  const d = { rfi: emptyOf.rfi(), coldcall: emptyOf.coldcall(null, three), threebet: emptyOf.threebet(), hh: emptyOf.hh() };
   if (entry) {
     const copy = JSON.parse(JSON.stringify(entry));
     d[edit.kind] = { ...d[edit.kind], ...copy };
     if (edit.kind !== 'hh') d[edit.kind].amount = String(entry.amount ?? '');
     if (edit.kind === 'threebet') { d.threebet.openAmount = String(entry.openAmount ?? ''); d.threebet.cc = Number(entry.cc) || 0; }
     if (edit.kind === 'hh') { d.hh.villainPos = villainList(entry); d.hh.multiway = !!entry.multiway; }
+    if (edit.kind === 'coldcall') d.coldcall.three = !!entry.three;
   }
-  const sections = edit ? [edit.kind] : only ? [only] : ['rfi', 'threebet', 'hh'];
+  // cc は 3cc のチェックで表題が変わる
+  const label = (k) => (k === 'coldcall' && d.coldcall.three ? '3cc情報' : KIND_LABEL[k]);
+  const sections = edit ? [edit.kind] : only ? [only] : ['rfi', 'coldcall', 'threebet', 'hh'];
   const initial = JSON.stringify(d);
   const isDirty = () => JSON.stringify(d) !== initial;
 
   const touched = {
     rfi: () => !!(d.rfi.position || d.rfi.amount !== '' || d.rfi.cards.length),
+    coldcall: () => !!(d.coldcall.position || d.coldcall.amount !== '' || d.coldcall.cards.length),
     threebet: () => !!(d.threebet.position || d.threebet.openAmount !== '' || d.threebet.amount !== '' || d.threebet.cc > 0 || d.threebet.cards.length),
     hh: () => {
       const h = d.hh;
@@ -55,6 +60,7 @@ export function openHHEditor({ playerId, edit = null, only = null, onSaved } = {
     const e = [];
     const check = (k) => sections.includes(k) && (touched[k]() || edit);
     if (check('rfi') && !(num(d.rfi.amount) > 0)) e.push('RFI：オープン額を入力してください');
+    if (check('coldcall') && !(num(d.coldcall.amount) > 0)) e.push(d.coldcall.three ? '3cc：相手の3bet額を入力してください' : 'cc：相手のオープン額を入力してください');
     if (check('threebet')) {
       if (!(num(d.threebet.openAmount) > 0)) e.push('3bet：相手のopen額を入力してください');
       if (!(num(d.threebet.amount) > 0)) e.push('3bet：3bet額を入力してください');
@@ -70,7 +76,7 @@ export function openHHEditor({ playerId, edit = null, only = null, onSaved } = {
       !isDirty() ||
       confirmDialog({ title: '入力内容を破棄しますか？', message: '追加・保存していない内容は失われます。', okText: '破棄', danger: true }),
     render(el, close) {
-      const title = edit ? `${KIND_LABEL[edit.kind]}の編集` : only ? `${KIND_LABEL[only]}の追加` : 'HH編集';
+      const title = edit ? `${label(edit.kind)}の編集` : only ? `${label(only)}の追加` : 'HH編集';
       el.innerHTML = `
         <header class="page-bar">
           <button class="ic" data-act="cancel" aria-label="キャンセル">${icon.close}</button>
@@ -121,6 +127,10 @@ export function openHHEditor({ playerId, edit = null, only = null, onSaved } = {
         </div>`;
 
       const preview = {
+        coldcall: () => {
+          const r = num(d.coldcall.amount) / d.coldcall.rate.bb;
+          return Number.isFinite(r) && r > 0 ? `= ${fmtRatio(r)}bb` : '';
+        },
         rfi: () => {
           const r = num(d.rfi.amount) / d.rfi.rate.bb;
           return Number.isFinite(r) && r > 0 ? `= ${fmtRatio(r)}bb` : '';
@@ -131,7 +141,7 @@ export function openHHEditor({ playerId, edit = null, only = null, onSaved } = {
         },
       };
 
-      const head = (k) => `<div class="hh-sec-head"><h2>${KIND_LABEL[k]}</h2>${!edit && touched[k]() ? `<button class="link" data-act="clear" data-k="${k}">クリア</button>` : ''}</div>`;
+      const head = (k) => `<div class="hh-sec-head"><h2>${label(k)}</h2>${!edit && touched[k]() ? `<button class="link" data-act="clear" data-k="${k}">クリア</button>` : ''}</div>`;
 
       const sectionHTML = {
         rfi: () => `
@@ -141,6 +151,17 @@ export function openHHEditor({ playerId, edit = null, only = null, onSaved } = {
             ${amountInput('rfi', 'amount', 'オープン額', 'rfi')}
             <div class="field"><span class="field-label">ハンド</span>${slots('rfi', 'cards', 2, 'タップして選択（0〜2枚）')}</div>
             <div class="field"><span class="field-label">レート</span>${rateChips('rfi')}</div>
+          </section>`,
+        coldcall: () => `
+          <section class="hh-sec" data-sec="coldcall">
+            ${head('coldcall')}
+            <div class="field"><span class="field-label">ポジション</span>${seg('coldcall', 'position', POSITIONS)}</div>
+            <div class="cc-amount">
+              ${amountInput('coldcall', 'amount', d.coldcall.three ? '相手の3bet額' : '相手のオープン額', 'coldcall')}
+              <button class="check cc-check ${d.coldcall.three ? 'on' : ''}" data-act="three" role="checkbox" aria-checked="${d.coldcall.three}"><span class="pick-box">${icon.check}</span>3cc</button>
+            </div>
+            <div class="field"><span class="field-label">ハンド</span>${slots('coldcall', 'cards', 2, 'タップして選択（0〜2枚）')}</div>
+            <div class="field"><span class="field-label">レート</span>${rateChips('coldcall')}</div>
           </section>`,
         threebet: () => `
           <section class="hh-sec" data-sec="threebet">
@@ -204,7 +225,7 @@ export function openHHEditor({ playerId, edit = null, only = null, onSaved } = {
       const draw = () => {
         const y = scroller.scrollTop;
         body.innerHTML = sections.map((k) => sectionHTML[k]()).join('') +
-          (edit ? `<button class="btn btn-block btn-danger-outline" data-act="delete">この${KIND_LABEL[edit.kind]}を削除</button>` : '');
+          (edit ? `<button class="btn btn-block btn-danger-outline" data-act="delete">この${label(edit.kind).replace('情報', '')}を削除</button>` : '');
         scroller.scrollTop = y;
         refreshButtons();
       };
@@ -260,6 +281,10 @@ export function openHHEditor({ playerId, edit = null, only = null, onSaved } = {
             d[k][f] = d[k][f] === b.dataset.v ? null : b.dataset.v;
             draw();
             break;
+          case 'three':
+            d.coldcall.three = !d.coldcall.three;
+            draw();
+            break;
           case 'multiway':
             d.hh.multiway = !d.hh.multiway;
             draw();
@@ -286,7 +311,7 @@ export function openHHEditor({ playerId, edit = null, only = null, onSaved } = {
             // HHではボードとハンドで同じカードを使えない
             const other = k === 'hh' ? d.hh[isBoard ? 'cards' : 'board'] : [];
             openCardPicker({
-              title: isBoard ? 'HH：ボード' : `${KIND_LABEL[k]}：${k === 'hh' ? 'プレイヤーのハンド' : 'ハンド'}`,
+              title: isBoard ? 'HH：ボード' : `${label(k)}：${k === 'hh' ? 'プレイヤーのハンド' : 'ハンド'}`,
               min: isBoard ? 3 : 0,
               max: isBoard ? 5 : 2,
               selected: d[k][f],
@@ -306,11 +331,11 @@ export function openHHEditor({ playerId, edit = null, only = null, onSaved } = {
             openRateForm((r) => { d[k].rate = { sb: r.sb, bb: r.bb, ante: r.ante }; draw(); });
             break;
           case 'clear':
-            d[k] = emptyOf[k](d[k].rate);
+            d[k] = emptyOf[k](d[k].rate, k === 'coldcall' ? d.coldcall.three : undefined);
             draw();
             break;
           case 'delete': {
-            const ok = await confirmDialog({ title: `この${KIND_LABEL[edit.kind]}を削除しますか？`, okText: '削除', danger: true });
+            const ok = await confirmDialog({ title: `この${label(edit.kind).replace('情報', '')}を削除しますか？`, okText: '削除', danger: true });
             if (!ok) break;
             player[edit.kind] = player[edit.kind].filter((x) => x.id !== edit.id);
             player.updatedAt = Date.now();
@@ -326,6 +351,7 @@ export function openHHEditor({ playerId, edit = null, only = null, onSaved } = {
             const now = Date.now();
             const data = {
               rfi: () => ({ position: d.rfi.position, amount: num(d.rfi.amount), cards: [...d.rfi.cards], rate: { ...d.rfi.rate } }),
+              coldcall: () => ({ position: d.coldcall.position, amount: num(d.coldcall.amount), three: !!d.coldcall.three, cards: [...d.coldcall.cards], rate: { ...d.coldcall.rate } }),
               threebet: () => ({
                 position: d.threebet.position, openAmount: num(d.threebet.openAmount), amount: num(d.threebet.amount),
                 cc: Number(d.threebet.cc) || 0, cards: [...d.threebet.cards], rate: { ...d.threebet.rate },
@@ -338,14 +364,14 @@ export function openHHEditor({ playerId, edit = null, only = null, onSaved } = {
                 };
               },
             };
-            const prefix = { rfi: 'r', threebet: 'b', hh: 'h' };
+            const prefix = { rfi: 'r', coldcall: 'c', threebet: 'b', hh: 'h' };
             const added = [];
             if (edit) Object.assign(entry, data[edit.kind]());
             else {
               for (const k2 of sections) {
                 if (!touched[k2]()) continue;
                 player[k2].push({ id: uid(prefix[k2]), ...data[k2](), at: now });
-                added.push(k2 === 'rfi' ? 'RFI' : k2 === 'threebet' ? '3bet' : 'HH');
+                added.push({ rfi: 'RFI', coldcall: d.coldcall.three ? '3cc' : 'cc', threebet: '3bet', hh: 'HH' }[k2]);
               }
             }
             player.updatedAt = now;

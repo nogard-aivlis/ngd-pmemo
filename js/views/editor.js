@@ -188,7 +188,7 @@ export function openEditor({ playerId = null, presetAffId = null, onSaved } = {}
             if (target) Object.assign(target, data);
             else {
               id = uid('p');
-              state.players.push({ id, ...data, seatedDay: null, rfi: [], threebet: [], hh: [], createdAt: now });
+              state.players.push({ id, ...data, seatedDay: null, rfi: [], coldcall: [], threebet: [], hh: [], createdAt: now });
             }
             commit();
             close({ force: true });

@@ -98,13 +98,13 @@ app.addEventListener('click', async (e) => {
       if (suppressClick) { suppressClick = false; break; }
       if (p) openHHEditor({ playerId: id, edit: { kind: b.dataset.kind, id: b.dataset.eid } });
       break;
-    case 'add-sec': if (p) openHHEditor({ playerId: id, only: b.dataset.kind }); break;
+    case 'add-sec': if (p) openHHEditor({ playerId: id, only: b.dataset.kind, three: b.dataset.three === '1' }); break;
     case 'system': openSystem(); break;
   }
 });
 
 // ---------- 詳細のエントリを長押しで削除 ----------
-const KIND_NAME = { rfi: 'RFI', threebet: '3bet', hh: 'HH' };
+const KIND_NAME = { rfi: 'RFI', coldcall: 'cc', threebet: '3bet', hh: 'HH' };
 let pressTimer = null;
 let pressStart = null;
 let suppressClick = false;
@@ -124,7 +124,9 @@ app.addEventListener('pointerdown', (e) => {
     const p = findPlayer(id);
     const kind = row.dataset.kind;
     if (!p) return;
-    const ok = await confirmDialog({ title: `この${KIND_NAME[kind]}を削除しますか？`, okText: '削除', danger: true });
+    const ent = p[kind]?.find((x) => x.id === row.dataset.eid);
+    const name = kind === 'coldcall' && ent?.three ? '3cc' : KIND_NAME[kind];
+    const ok = await confirmDialog({ title: `この${name}を削除しますか？`, okText: '削除', danger: true });
     if (!ok) return;
     p[kind] = p[kind].filter((x) => x.id !== row.dataset.eid);
     p.updatedAt = Date.now();

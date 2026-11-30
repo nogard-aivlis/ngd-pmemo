@@ -70,6 +70,8 @@ export function playerItemHTML(p, selectedId) {
     </div>
     ${affs || tags ? `<div class="chips">${affs}${tags}</div>` : ''}
     ${statLine('RFI', groupByRatio(p.rfi, rfiRatio))}
+    ${statLine('cc', groupByRatio(p.coldcall.filter((e) => !e.three), rfiRatio))}
+    ${statLine('3cc', groupByRatio(p.coldcall.filter((e) => e.three), rfiRatio))}
     ${statLine('3bet', groupByRatio(p.threebet, tbRatio, { withCC: true }))}
     ${traits.length ? `<ul class="traits">${traits.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
     ${memo1 ? `<div class="memo1">${icon.memo}<span>${esc(memo1)}</span></div>` : ''}
