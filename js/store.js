@@ -19,7 +19,7 @@ export const PF_ACTIONS = ['o', 'c'];
      appearance, memo,
      seatedDay: 'YYYY-MM-DD' | null,   // 同卓ONにした営業日。今日の営業日と一致すればON
      rfi:      [{ id, position, amount, cards:[], rate:{sb,bb,ante}, at }],
-     coldcall: [{ id, position, amount, three, cards:[], rate:{sb,bb,ante}, at }],  // cc：amount は相手のオープン額。three=true なら3cc（amount は相手の3bet額）
+     coldcall: [{ id, position, villainPos, amount, three, cards:[], rate:{sb,bb,ante}, at }],  // cc：amount は相手のオープン額。three=true なら3cc（amount は相手の3bet額）
      threebet: [{ id, position, openAmount, amount, cc, cards:[], rate:{sb,bb,ante}, at }],  // cc: コール人数(0-9)
      hh:       [{ id, situation, multiway, heroPos, pfAction, villainPos:[...], board:[], cards:[], action, note, at }],
      createdAt, updatedAt

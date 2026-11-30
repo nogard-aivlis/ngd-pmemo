@@ -395,3 +395,10 @@ label.sys-row:active { background: var(--surface2); }
 .cc-amount .field-inline input { max-width: 120px; }
 .cc-check { flex: none; height: 42px; margin-bottom: 14px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-size: 13px; font-weight: 600; }
 .cc-check.on { border-color: var(--accent); }
+.dt-vpos { font-size: 11px; font-weight: 700; color: var(--accent); margin-left: 6px; }
+.dt-hands { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 0; }
+.dt-hit { display: inline-flex; padding: 3px 2px; border-radius: 5px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: pointer; }
+.dt-hit:active { background: var(--surface2); }
+.dt-hit.pressing { background: rgba(229, 72, 77, .25); transition: background .5s ease-in; }
+.dt-nohand { font-size: 10px; color: var(--muted); padding: 2px 4px; border: 1px dashed var(--line); border-radius: 4px; }
+.dt-row-group { cursor: default; }

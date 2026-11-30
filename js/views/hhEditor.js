@@ -17,7 +17,7 @@ const num = (v) => (v === '' || v == null ? NaN : Number(v));
 
 const emptyOf = {
   rfi: (rate) => ({ position: null, amount: '', cards: [], rate: rate || defaultRate() }),
-  coldcall: (rate, three = false) => ({ position: null, amount: '', three, cards: [], rate: rate || defaultRate() }),  // three: 3cc（3betへのコールドコール）
+  coldcall: (rate, three = false) => ({ position: null, villainPos: null, amount: '', three, cards: [], rate: rate || defaultRate() }),  // three: 3cc（3betへのコールドコール）
   threebet: (rate) => ({ position: null, openAmount: '', amount: '', cc: 0, cards: [], rate: rate || defaultRate() }),
   hh: () => ({ situation: null, multiway: false, heroPos: null, pfAction: null, villainPos: [], board: [], cards: [], action: '', note: '' }),
 };
@@ -49,7 +49,7 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
 
   const touched = {
     rfi: () => !!(d.rfi.position || d.rfi.amount !== '' || d.rfi.cards.length),
-    coldcall: () => !!(d.coldcall.position || d.coldcall.amount !== '' || d.coldcall.cards.length),
+    coldcall: () => !!(d.coldcall.position || d.coldcall.villainPos || d.coldcall.amount !== '' || d.coldcall.cards.length),
     threebet: () => !!(d.threebet.position || d.threebet.openAmount !== '' || d.threebet.amount !== '' || d.threebet.cc > 0 || d.threebet.cards.length),
     hh: () => {
       const h = d.hh;
@@ -156,6 +156,7 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
           <section class="hh-sec" data-sec="coldcall">
             ${head('coldcall')}
             <div class="field"><span class="field-label">ポジション</span>${seg('coldcall', 'position', POSITIONS)}</div>
+            <div class="field"><span class="field-label">相手のポジション</span>${seg('coldcall', 'villainPos', POSITIONS)}</div>
             <div class="cc-amount">
               ${amountInput('coldcall', 'amount', d.coldcall.three ? '相手の3bet額' : '相手のオープン額', 'coldcall')}
               <button class="check cc-check ${d.coldcall.three ? 'on' : ''}" data-act="three" role="checkbox" aria-checked="${d.coldcall.three}"><span class="pick-box">${icon.check}</span>3cc</button>
@@ -351,7 +352,7 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
             const now = Date.now();
             const data = {
               rfi: () => ({ position: d.rfi.position, amount: num(d.rfi.amount), cards: [...d.rfi.cards], rate: { ...d.rfi.rate } }),
-              coldcall: () => ({ position: d.coldcall.position, amount: num(d.coldcall.amount), three: !!d.coldcall.three, cards: [...d.coldcall.cards], rate: { ...d.coldcall.rate } }),
+              coldcall: () => ({ position: d.coldcall.position, villainPos: d.coldcall.villainPos || null, amount: num(d.coldcall.amount), three: !!d.coldcall.three, cards: [...d.coldcall.cards], rate: { ...d.coldcall.rate } }),
               threebet: () => ({
                 position: d.threebet.position, openAmount: num(d.threebet.openAmount), amount: num(d.threebet.amount),
                 cc: Number(d.threebet.cc) || 0, cards: [...d.threebet.cards], rate: { ...d.threebet.rate },

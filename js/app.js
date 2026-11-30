@@ -108,7 +108,7 @@ const KIND_NAME = { rfi: 'RFI', coldcall: 'cc', threebet: '3bet', hh: 'HH' };
 let pressTimer = null;
 let pressStart = null;
 let suppressClick = false;
-const cancelPress = () => { clearTimeout(pressTimer); pressTimer = null; app.querySelector('.dt-row.pressing')?.classList.remove('pressing'); };
+const cancelPress = () => { clearTimeout(pressTimer); pressTimer = null; app.querySelector('.pressing')?.classList.remove('pressing'); };
 
 app.addEventListener('pointerdown', (e) => {
   const row = e.target.closest('[data-act="entry"]');

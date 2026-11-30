@@ -38,9 +38,12 @@ export function demoState() {
         { id: 'h2', situation: '3BP', multiway: true, heroPos: 'CO', pfAction: 'c', villainPos: ['BTN', 'BB'], board: ['Ts', '9s', '4d'], cards: [], action: 'b25c', note: 'F', at: now - 7200000 },
       ],
       coldcall: [
-        { id: 'c1', position: 'BTN', amount: 500, cards: ['Js', 'Th'], rate: r },
-        { id: 'c2', position: 'BB', amount: 600, cards: ['5d', '5c'], rate: r },
-        { id: 'c3', position: 'BTN', amount: 1800, three: true, cards: ['Qs', 'Qc'], rate: r },
+        { id: 'c1', position: 'BTN', villainPos: 'HJ', amount: 500, cards: ['Js', 'Th'], rate: r },
+        { id: 'c4', position: 'BTN', villainPos: 'HJ', amount: 500, cards: ['8s', '8c'], rate: r },
+        { id: 'c5', position: 'BTN', villainPos: 'LJ', amount: 500, cards: ['As', 'Qd'], rate: r },
+        { id: 'c2', position: 'BB', villainPos: 'CO', amount: 600, cards: ['5d', '5c'], rate: r },
+        { id: 'c6', position: 'CO', villainPos: 'EP', amount: 600, cards: [], rate: r },
+        { id: 'c3', position: 'BTN', villainPos: 'CO', amount: 1800, three: true, cards: ['Qs', 'Qc'], rate: r },
       ],
       threebet: [
         { id: 'b1', position: 'IP', openAmount: 500, amount: 1500, cc: 0, cards: ['Ad', 'Ac'], rate: r },

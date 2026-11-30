@@ -1,5 +1,5 @@
 // プレイヤー詳細表示
-import { state, isSeated, affName, SITUATIONS } from '../store.js';
+import { state, isSeated, affName, SITUATIONS, POSITIONS } from '../store.js';
 import { esc, fmtRatio, rfiRatio, tbRatio, rateLabel } from '../format.js';
 import { handHTML } from '../cards.js';
 import { hhLineHTML } from '../hh.js';
@@ -7,8 +7,11 @@ import { icon } from '../icons.js';
 
 const md = (t) => { if (!t) return ''; const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
 const newer = (a, b) => (b.at || 0) - (a.at || 0);
-// RFI：open額の小さい順
-const sortRFI = (arr) => [...arr].sort((a, b) => a.amount - b.amount || newer(a, b));
+// ポジション順（EP→…→BB、未選択は最後）
+const posIdx = (p) => { const i = POSITIONS.indexOf(p); return i < 0 ? 99 : i; };
+// RFI・cc・3cc（詳細）：ポジション順 → 額の小さい順 → 相手ポジション順
+const sortRFI = (arr) => [...arr].sort((a, b) =>
+  posIdx(a.position) - posIdx(b.position) || a.amount - b.amount || posIdx(a.villainPos) - posIdx(b.villainPos) || newer(a, b));
 // 3bet：倍率 → レートのbb → cc の小さい順
 const r1 = (x) => (Number.isFinite(x) ? Math.round(x * 10 + 1e-9) / 10 : Infinity);
 const sortTB = (arr) => [...arr].sort((a, b) => r1(tbRatio(a)) - r1(tbRatio(b)) || a.rate.bb - b.rate.bb || (a.cc || 0) - (b.cc || 0) || newer(a, b));
@@ -29,16 +32,48 @@ function section({ key, title, body, addKind = null, three = false }) {
 
 const none = (msg = 'なし') => `<div class="dt-none">${msg}</div>`;
 
-function rfiRows(p, kind = 'rfi', filter = () => true) {
-  const list = p[kind].filter(filter);
-  if (!list.length) return none();
-  return sortRFI(list).map((e) => `
-    <button class="dt-row" data-act="entry" data-kind="${kind}" data-eid="${e.id}">
+function rfiRows(p) {
+  if (!p.rfi.length) return none();
+  return sortRFI(p.rfi).map((e) => `
+    <button class="dt-row" data-act="entry" data-kind="rfi" data-eid="${e.id}">
       <span class="dt-pos">${esc(e.position || '-')}</span>
       <span class="dt-main"><b>${fmtRatio(rfiRatio(e))}</b><small>bb</small><span class="dt-amt">${esc(e.amount)}</span></span>
       <span class="dt-hand">${e.cards.length ? handHTML(e.cards) : ''}</span>
       <span class="dt-meta">${esc(rateLabel(e.rate))}</span>
     </button>`).join('');
+}
+
+/**
+ * cc・3cc：チップ額の代わりに相手ポジション（vHJ）を表示。
+ * 自分のポジション・額・相手ポジション・レートが同じものは1行にまとめ、ハンドを「,」で並べる。
+ * まとめた行では、ハンドごとにタップで編集・長押しで削除。
+ */
+function ccRows(p, three) {
+  const list = sortRFI(p.coldcall.filter((e) => !!e.three === three));
+  if (!list.length) return none();
+  const groups = [];
+  for (const e of list) {
+    const key = [e.position || '', e.amount, e.villainPos || '', rateLabel(e.rate, true)].join('|');
+    const last = groups[groups.length - 1];
+    if (last && last.key === key) last.items.push(e);
+    else groups.push({ key, items: [e] });
+  }
+  return groups.map(({ items }) => {
+    const e = items[0];
+    const head = `
+      <span class="dt-pos">${esc(e.position || '-')}</span>
+      <span class="dt-main"><b>${fmtRatio(rfiRatio(e))}</b><small>bb</small>${e.villainPos ? `<span class="dt-vpos">v${esc(e.villainPos)}</span>` : ''}</span>`;
+    const meta = `<span class="dt-meta">${esc(rateLabel(e.rate))}</span>`;
+    if (items.length === 1) {
+      return `
+        <button class="dt-row" data-act="entry" data-kind="coldcall" data-eid="${e.id}">
+          ${head}<span class="dt-hand">${e.cards.length ? handHTML(e.cards) : ''}</span>${meta}
+        </button>`;
+    }
+    const hands = items.map((x) => `<span class="dt-hit" data-act="entry" data-kind="coldcall" data-eid="${x.id}">${x.cards.length ? handHTML(x.cards) : '<span class="dt-nohand">なし</span>'}</span>`)
+      .join('<span class="comma">,</span>');
+    return `<div class="dt-row dt-row-group">${head}<span class="dt-hand dt-hands">${hands}</span>${meta}</div>`;
+  }).join('');
 }
 
 function tbRows(p) {
@@ -86,8 +121,8 @@ export function detailHTML(p) {
         </div>
         ${section({ key: 'app', title: '外見', body: textBody(p.appearance, '未入力') })}
         ${section({ key: 'rfi', title: 'RFI', body: rfiRows(p), addKind: 'rfi' })}
-        ${section({ key: 'cc', title: 'cc', body: rfiRows(p, 'coldcall', (e) => !e.three), addKind: 'coldcall' })}
-        ${section({ key: 'cc3', title: '3cc', body: rfiRows(p, 'coldcall', (e) => e.three), addKind: 'coldcall', three: true })}
+        ${section({ key: 'cc', title: 'cc', body: ccRows(p, false), addKind: 'coldcall' })}
+        ${section({ key: 'cc3', title: '3cc', body: ccRows(p, true), addKind: 'coldcall', three: true })}
         ${section({ key: 'tb', title: '3bet', body: tbRows(p), addKind: 'threebet' })}
         ${section({ key: 'hh', title: 'HH', body: hhRows(p), addKind: 'hh' })}
         ${section({ key: 'memo', title: 'メモ', body: textBody(p.memo, '未入力') })}

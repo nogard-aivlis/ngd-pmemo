@@ -1,6 +1,6 @@
 // オフライン対応：アプリのファイルを端末に保存しておく
 // 更新時は VERSION を変える（変えなくても、次回起動時に裏で最新に入れ替わる）
-const VERSION = 'v4';
+const VERSION = 'v5';
 const CACHE = `ngd-pmemo-${VERSION}`;
 const FILES = [
   './',
