@@ -202,7 +202,7 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
             </div>
             <div class="field"><span class="field-label">ボード<em class="req">3〜5枚</em></span>${slots('hh', 'board', 5, '')}</div>
             <div class="field"><span class="field-label">プレイヤーのハンド</span>${slots('hh', 'cards', 2, 'タップして選択（0〜2枚）')}</div>
-            ${tokenInput('action', 'アクション', ACTION_TOKENS, 'numeric', '（r c x b AI 数字 -）')}
+            ${tokenInput('action', 'アクション', ACTION_TOKENS, 'numeric', '（r c x b AI 数字 - {}[]()<>）')}
             ${tokenInput('note', '備考', NOTE_TOKENS, 'text', '（F T R / sn st mt lt r c x b）')}
             <div class="hh-preview"><span class="field-label">表示</span><div id="hh-prev">${touched.hh() ? hhLineHTML(d.hh) : '<span class="hint">入力するとここに1行で表示されます</span>'}</div></div>
           </section>`,

@@ -10,11 +10,20 @@ export const villainList = (h) => {
   return POSITIONS.filter((p) => v.includes(p));
 };
 
-export const ACTION_TOKENS = ['x', 'b', 'c', 'r', 'AI', '-'];
+const BRACKETS = ['{', '}', '[', ']', '(', ')', '<', '>'];
+export const ACTION_TOKENS = ['x', 'b', 'c', 'r', 'AI', '-', ...BRACKETS];
 export const NOTE_TOKENS = ['F', 'T', 'R', '/', 'sn', 'st', 'mt', 'lt', 'r', 'c', 'x', 'b'];
 // 入力できる文字
-export const sanitizeAction = (v) => v.replace(/[^rcxbAI0-9-]/g, '');
+export const sanitizeAction = (v) => v.replace(/[^rcxbAI0-9\-{}[\]()<>]/g, '');
 export const sanitizeNote = (v) => v.replace(/[^FTR/snmtlrcxb]/g, '');
+
+/** アクション：{ } [ ] ( ) < > でくくられた部分を括弧ごと強調 */
+export function actionHTML(text) {
+  return String(text)
+    .split(/(\{[^{}]*\}|\[[^[\]]*\]|\([^()]*\)|<[^<>]*>)/)
+    .map((part, i) => (i % 2 ? `<em class="hh-em">${esc(part)}</em>` : esc(part)))
+    .join('');
+}
 
 export function boardHTML(board = []) {
   if (!board.length) return '';
@@ -32,7 +41,7 @@ export function hhLineHTML(h) {
   if (vil.length) parts.push(`<span>${esc(vil.join('&'))}</span>`);
   if (h.board?.length) parts.push(boardHTML(h.board));
   if (h.cards?.length) parts.push(handHTML(h.cards));
-  if (h.action) parts.push(`<span class="hh-act">${esc(h.action)}</span>`);
+  if (h.action) parts.push(`<span class="hh-act">${actionHTML(h.action)}</span>`);
   if (h.note) parts.push(`<span class="hh-note">${esc(h.note)}</span>`);
   return `<span class="hh-line">${parts.join('')}</span>`;
 }

@@ -402,3 +402,4 @@ label.sys-row:active { background: var(--surface2); }
 .dt-hit.pressing { background: rgba(229, 72, 77, .25); transition: background .5s ease-in; }
 .dt-nohand { font-size: 10px; color: var(--muted); padding: 2px 4px; border: 1px dashed var(--line); border-radius: 4px; }
 .dt-row-group { cursor: default; }
+.hh-em { font-style: normal; font-weight: 700; color: #f2434c; background: rgba(226, 50, 60, .22); border-radius: 3px; padding: 0 1px; }
