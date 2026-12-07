@@ -431,8 +431,9 @@ label.sys-row:active { background: var(--surface2); }
 
 /* HHがあるプレイヤーの印（枠の右下） */
 .pl { position: relative; }
-.pl.has-hh { padding-bottom: 18px; }
-.hh-mark { position: absolute; right: 9px; bottom: 4px; font-size: 9px; font-weight: 700; letter-spacing: .03em; color: var(--muted); font-family: ui-monospace, "Roboto Mono", monospace; pointer-events: none; }
+.pl.has-marks { padding-bottom: 18px; }
+.pl-marks { position: absolute; right: 9px; bottom: 4px; display: flex; gap: 6px; pointer-events: none; }
+.pl-marks .mark { font-size: 9px; font-weight: 700; letter-spacing: .03em; color: var(--muted); font-family: ui-monospace, "Roboto Mono", monospace; }
 
 /* 簡易表示のハンド（スートなし・組み合わせで色分け） */
 .pc-combo { min-width: 16px; padding: 0 4px; }
