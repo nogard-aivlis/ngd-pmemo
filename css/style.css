@@ -428,3 +428,8 @@ label.sys-row:active { background: var(--surface2); }
 .tb-view:active { transform: scale(.95); }
 .tok-arrows { margin-left: auto; display: inline-flex; gap: 4px; }
 .tok-arrow { min-width: 42px; color: var(--accent); }
+
+/* HHがあるプレイヤーの印（枠の右下） */
+.pl { position: relative; }
+.pl.has-hh { padding-bottom: 18px; }
+.hh-mark { position: absolute; right: 9px; bottom: 4px; font-size: 9px; font-weight: 700; letter-spacing: .03em; color: var(--muted); font-family: ui-monospace, "Roboto Mono", monospace; pointer-events: none; }

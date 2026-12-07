@@ -61,7 +61,7 @@ export function playerItemHTML(p, selectedId) {
   const memo1 = (p.memo || '').split('\n').find((l) => l.trim()) || '';
 
   return `
-  <article class="pl ${p.id === selectedId ? 'sel' : ''} ${seated ? 'is-seated' : ''}" data-act="open" data-id="${p.id}">
+  <article class="pl ${p.id === selectedId ? 'sel' : ''} ${seated ? 'is-seated' : ''} ${p.hh.length ? 'has-hh' : ''}" data-act="open" data-id="${p.id}">
     <div class="pl-head">
       <div class="pl-name-wrap">
         <span class="pl-name">${esc(p.name)}</span>
@@ -83,6 +83,7 @@ export function playerItemHTML(p, selectedId) {
     ${statLine('3bet', groupByRatio(p.threebet, p.tbView === 'amount' ? (e) => Number(e.amount) : tbRatio, { withCC: true }))}
     ${traits.length ? `<ul class="traits">${traits.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
     ${memo1 ? `<div class="memo1">${icon.memo}<span>${esc(memo1)}</span></div>` : ''}
+    ${p.hh.length ? '<span class="hh-mark" aria-label="HHあり">[HH]</span>' : ''}
   </article>`;
 }
 
