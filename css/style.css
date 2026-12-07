@@ -426,3 +426,5 @@ label.sys-row:active { background: var(--surface2); }
 .tb-view small { font-size: 8.5px; font-weight: 600; color: var(--muted); }
 .tb-view.is-amount { border-color: var(--accent); color: var(--accent); }
 .tb-view:active { transform: scale(.95); }
+.tok-arrows { margin-left: auto; display: inline-flex; gap: 4px; }
+.tok-arrow { min-width: 42px; color: var(--accent); }

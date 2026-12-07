@@ -11,10 +11,10 @@ export const villainList = (h) => {
 };
 
 const BRACKETS = ['{', '}', '[', ']', '(', ')', '<', '>'];
-export const ACTION_TOKENS = ['x', 'b', 'c', 'r', 'AI', '-', ...BRACKETS];
+export const ACTION_TOKENS = ['x', 'b', 'c', 'r', 'f', 'AI', '-', ...BRACKETS];
 export const NOTE_TOKENS = ['F', 'T', 'R', '/', 'sn', 'st', 'mt', 'lt', 'r', 'c', 'x', 'b', 'f', ','];
 // 入力できる文字
-export const sanitizeAction = (v) => v.replace(/[^rcxbAI0-9\-{}[\]()<>]/g, '');
+export const sanitizeAction = (v) => v.replace(/[^rcxbfAI0-9\-{}[\]()<>]/g, '');
 export const sanitizeNote = (v) => v.replace(/[^FTR/snmtlrcxbf,]/g, '');
 
 /** アクション：{ } [ ] ( ) < > でくくられた部分を括弧ごと強調 */

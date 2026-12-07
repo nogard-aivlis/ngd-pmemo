@@ -131,13 +131,16 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
             ${previewKey ? `<em class="ratio-preview" data-preview="${previewKey}">${preview[previewKey]()}</em>` : ''}
           </span>
         </label>`;
-      const tokenInput = (field, label, tokens, mode, hint) => `
+      // arrows=true：バックスペースの代わりにカーソル移動（◀ ▶）を置く
+      const tokenInput = (field, label, tokens, mode, hint, arrows = false) => `
         <div class="field">
           <span class="field-label">${label}<small>${hint}</small></span>
           <input type="text" class="mono" data-k="hh" data-f="${field}" value="${esc(d.hh[field])}" inputmode="${mode}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
           <div class="tokens">
             ${tokens.map((t) => `<button class="tok" data-tok="${esc(t)}" data-target="${field}">${esc(t)}</button>`).join('')}
-            <button class="tok tok-bs" data-tok="BS" data-target="${field}" aria-label="1文字消す">⌫</button>
+            ${arrows
+              ? `<span class="tok-arrows"><button class="tok tok-arrow" data-tok="LEFT" data-target="${field}" aria-label="カーソルを左へ">◀</button><button class="tok tok-arrow" data-tok="RIGHT" data-target="${field}" aria-label="カーソルを右へ">▶</button></span>`
+              : `<button class="tok tok-bs" data-tok="BS" data-target="${field}" aria-label="1文字消す">⌫</button>`}
           </div>
         </div>`;
 
@@ -248,7 +251,7 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
             </div>
             <div class="field"><span class="field-label">ボード<em class="req">3〜5枚</em></span>${slots('hh', 'board', 5, '')}</div>
             <div class="field"><span class="field-label">プレイヤーのハンド</span>${slots('hh', 'cards', 2, 'タップして選択（0〜2枚）')}</div>
-            ${tokenInput('action', 'アクション', ACTION_TOKENS, 'numeric', '（r c x b AI 数字 - {}[]()<>）')}
+            ${tokenInput('action', 'アクション', ACTION_TOKENS, 'numeric', '（r c x b f AI 数字 - {}[]()<>）', true)}
             ${tokenInput('note', '備考', NOTE_TOKENS, 'text', '（F T R / sn st mt lt r c x b f ,）')}
             <div class="hh-preview"><span class="field-label">表示</span><div id="hh-prev">${touched.hh() ? hhLineHTML(d.hh) : '<span class="hint">入力するとここに1行で表示されます</span>'}</div></div>
           </section>`,
@@ -307,6 +310,15 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
         const focused = document.activeElement === input;
         const start = focused ? input.selectionStart : input.value.length;
         const end = focused ? input.selectionEnd : input.value.length;
+        if (tk.dataset.tok === 'LEFT' || tk.dataset.tok === 'RIGHT') {
+          // カーソルを1文字分動かす（範囲選択中なら、その左端／右端へ）
+          const pos = tk.dataset.tok === 'LEFT'
+            ? (start !== end ? start : Math.max(0, start - 1))
+            : (start !== end ? end : Math.min(input.value.length, end + 1));
+          if (!focused) input.focus();
+          input.setSelectionRange(pos, pos);
+          return;
+        }
         if (tk.dataset.tok === 'BS') {
           if (start === end && start > 0) input.setRangeText('', start - 1, end, 'end');
           else input.setRangeText('', start, end, 'end');
