@@ -433,3 +433,13 @@ label.sys-row:active { background: var(--surface2); }
 .pl { position: relative; }
 .pl.has-hh { padding-bottom: 18px; }
 .hh-mark { position: absolute; right: 9px; bottom: 4px; font-size: 9px; font-weight: 700; letter-spacing: .03em; color: var(--muted); font-family: ui-monospace, "Roboto Mono", monospace; pointer-events: none; }
+
+/* 簡易表示のハンド（スートなし・組み合わせで色分け） */
+.pc-combo { min-width: 16px; padding: 0 4px; }
+.pc-combo.cb-b { background: var(--d); }
+.pc-combo.cb-r { background: var(--h); }
+.pc-combo.cb-k { background: #15181d; box-shadow: inset 0 0 0 1px #5d6674; }
+/* 1つのハンドの2枚はすき間なくくっつける */
+.hand.combo { gap: 0; }
+.hand.combo .pc-combo:first-child:not(:last-child) { border-radius: 3px 0 0 3px; }
+.hand.combo .pc-combo:last-child:not(:first-child) { border-radius: 0 3px 3px 0; }

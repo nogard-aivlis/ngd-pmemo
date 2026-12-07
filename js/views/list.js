@@ -1,7 +1,7 @@
 // プレイヤー一覧画面
 import { state, isSeated, affName, tagName, findPlayer } from '../store.js';
 import { esc, groupByRatio, groupRFI, rfiRatio, tbRatio, dayLabel, rfiFaced, rfiVsLabel } from '../format.js';
-import { handHTML } from '../cards.js';
+import { comboHandHTML } from '../cards.js';
 import { icon } from '../icons.js';
 
 const collator = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' });
@@ -39,13 +39,13 @@ export function visiblePlayers(tab) {
 
 /** RFIの1エントリ：被3bet記録があればハンドと「vHJ3 f」を灰色背景でまとめる */
 const rfiItemHTML = (e) => rfiFaced(e)
-  ? `<span class="vs-chip">${e.cards.length ? handHTML(e.cards) : ''}<span class="vs-txt">${esc(rfiVsLabel(e, false))}</span></span>`
-  : handHTML(e.cards);
+  ? `<span class="vs-chip">${e.cards.length ? comboHandHTML(e.cards) : ''}<span class="vs-txt">${esc(rfiVsLabel(e, false))}</span></span>`
+  : comboHandHTML(e.cards);
 
 function statLine(key, groups, rfiStyle = false) {
   if (!groups.length) return '';
   const body = groups
-    .map((g) => `<div class="grp"><b class="ratio">${esc(g.label)}</b>${(rfiStyle ? (g.items || []).map(rfiItemHTML) : g.hands.map((h) => handHTML(h))).join('<span class="comma">,</span>')}</div>`)
+    .map((g) => `<div class="grp"><b class="ratio">${esc(g.label)}</b>${(rfiStyle ? (g.items || []).map(rfiItemHTML) : g.hands.map((h) => comboHandHTML(h))).join('<span class="comma">,</span>')}</div>`)
     .join('');
   return `<div class="stat"><span class="stat-k">${key}</span><div class="stat-v">${body}</div></div>`;
 }
