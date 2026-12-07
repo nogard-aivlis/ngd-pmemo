@@ -6,6 +6,7 @@ import { openFilterSheet } from './views/filter.js';
 import { openEditor } from './views/editor.js';
 import { openHHEditor } from './views/hhEditor.js';
 import { openSystem } from './views/system.js';
+import { openTextEditor } from './views/textEditor.js';
 import { confirmDialog, toast, pushLayer, popLayer } from './ui.js';
 
 const ui = { tab: 'all', selectedId: null, detailOpen: false };
@@ -102,6 +103,7 @@ app.addEventListener('click', async (e) => {
       if (suppressClick) { suppressClick = false; break; }
       if (p) openHHEditor({ playerId: id, edit: { kind: b.dataset.kind, id: b.dataset.eid } });
       break;
+    case 'add-text': if (p) openTextEditor({ playerId: id, field: b.dataset.field }); break;
     case 'add-sec': if (p) openHHEditor({ playerId: id, only: b.dataset.kind, three: b.dataset.three === '1' }); break;
     case 'system': openSystem(); break;
   }
