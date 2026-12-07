@@ -11,7 +11,7 @@ const newer = (a, b) => (b.at || 0) - (a.at || 0);
 const posIdx = (p) => { const i = POSITIONS.indexOf(p); return i < 0 ? 99 : i; };
 // RFI・cc・3cc（詳細）：ポジション順 → 額の小さい順 → 相手ポジション順
 const sortRFI = (arr) => [...arr].sort((a, b) =>
-  posIdx(a.position) - posIdx(b.position) || a.amount - b.amount || posIdx(a.villainPos) - posIdx(b.villainPos) || newer(a, b));
+  posIdx(a.position) - posIdx(b.position) || (a.limp ? 0 : a.amount) - (b.limp ? 0 : b.amount) || posIdx(a.villainPos) - posIdx(b.villainPos) || newer(a, b));
 // 3bet：倍率 → レートのbb → cc の小さい順
 const r1 = (x) => (Number.isFinite(x) ? Math.round(x * 10 + 1e-9) / 10 : Infinity);
 const sortTB = (arr) => [...arr].sort((a, b) => r1(tbRatio(a)) - r1(tbRatio(b)) || a.rate.bb - b.rate.bb || (a.cc || 0) - (b.cc || 0) || newer(a, b));
@@ -37,7 +37,7 @@ function rfiRows(p) {
   return sortRFI(p.rfi).map((e) => `
     <button class="dt-row" data-act="entry" data-kind="rfi" data-eid="${e.id}">
       <span class="dt-pos">${esc(e.position || '-')}</span>
-      <span class="dt-main"><b>${fmtRatio(rfiRatio(e))}</b><small>bb</small><span class="dt-amt">${esc(e.amount)}</span></span>
+      <span class="dt-main">${e.limp ? '<b>L</b>' : `<b>${fmtRatio(rfiRatio(e))}</b><small>bb</small><span class="dt-amt">${esc(e.amount)}</span>`}</span>
       <span class="dt-hand dt-hand-vs">${e.cards.length ? handHTML(e.cards) : ''}${rfiFaced(e) ? `<span class="dt-vs">${esc(rfiVsLabel(e, true))}</span>` : ''}</span>
       <span class="dt-meta">${esc(rateLabel(e.rate))}</span>
     </button>`).join('');

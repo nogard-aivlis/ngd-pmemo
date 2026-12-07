@@ -17,7 +17,8 @@ const num = (v) => (v === '' || v == null ? NaN : Number(v));
 
 const emptyOf = {
   // vs*：RFI後に3betなどを受けたときの記録（任意）。vsAct: '3'=3bet / 'c4'=cold4bet、myAct: r/c/f
-  rfi: (rate) => ({ position: null, amount: '', cards: [], rate: rate || defaultRate(), vsPos: null, vsAct: null, vsAmount: '', vsJam: false, myAct: null }),
+  // limp: リンプイン（ONならオープン額は使わない）
+  rfi: (rate) => ({ position: null, amount: '', limp: false, cards: [], rate: rate || defaultRate(), vsPos: null, vsAct: null, vsAmount: '', vsJam: false, myAct: null }),
   coldcall: (rate, three = false) => ({ position: null, villainPos: null, amount: '', three, cards: [], rate: rate || defaultRate() }),  // three: 3cc（3betへのコールドコール）
   threebet: (rate) => ({ position: null, openAmount: '', amount: '', cc: 0, cards: [], rate: rate || defaultRate() }),
   hh: () => ({ situation: null, multiway: false, heroPos: null, pfAction: null, villainPos: [], board: [], cards: [], action: '', note: '' }),
@@ -42,6 +43,7 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
     if (edit.kind === 'hh') { d.hh.villainPos = villainList(entry); d.hh.multiway = !!entry.multiway; }
     if (edit.kind === 'coldcall') d.coldcall.three = !!entry.three;
     if (edit.kind === 'rfi') {
+      d.rfi.limp = !!entry.limp;
       d.rfi.vsPos = entry.vsPos || null; d.rfi.vsAct = entry.vsAct || null; d.rfi.myAct = entry.myAct || null;
       d.rfi.vsJam = !!entry.vsJam; d.rfi.vsAmount = entry.vsAmount ? String(entry.vsAmount) : '';
     }
@@ -53,7 +55,7 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
   const isDirty = () => JSON.stringify(d) !== initial;
 
   const touched = {
-    rfi: () => !!(d.rfi.position || d.rfi.amount !== '' || d.rfi.cards.length || d.rfi.vsPos || d.rfi.vsAct || d.rfi.vsAmount !== '' || d.rfi.vsJam || d.rfi.myAct),
+    rfi: () => !!(d.rfi.position || d.rfi.amount !== '' || d.rfi.limp || d.rfi.cards.length || d.rfi.vsPos || d.rfi.vsAct || d.rfi.vsAmount !== '' || d.rfi.vsJam || d.rfi.myAct),
     coldcall: () => !!(d.coldcall.position || d.coldcall.villainPos || d.coldcall.amount !== '' || d.coldcall.cards.length),
     threebet: () => !!(d.threebet.position || d.threebet.openAmount !== '' || d.threebet.amount !== '' || d.threebet.cc > 0 || d.threebet.cards.length),
     hh: () => {
@@ -64,7 +66,7 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
   const errors = () => {
     const e = [];
     const check = (k) => sections.includes(k) && (touched[k]() || edit);
-    if (check('rfi') && !(num(d.rfi.amount) > 0)) e.push('RFI：オープン額を入力してください');
+    if (check('rfi') && !d.rfi.limp && !(num(d.rfi.amount) > 0)) e.push('RFI：オープン額を入力するか、リンプインにチェックしてください');
     if (check('coldcall') && !(num(d.coldcall.amount) > 0)) e.push(d.coldcall.three ? '3cc：相手の3bet額を入力してください' : 'cc：相手のオープン額を入力してください');
     if (check('threebet')) {
       if (!(num(d.threebet.openAmount) > 0)) e.push('3bet：相手のopen額を入力してください');
@@ -145,12 +147,13 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
           return Number.isFinite(r) && r > 0 ? `= ${fmtRatio(r)}bb` : '';
         },
         rfi: () => {
+          if (d.rfi.limp) return '= L';
           const r = num(d.rfi.amount) / d.rfi.rate.bb;
           return Number.isFinite(r) && r > 0 ? `= ${fmtRatio(r)}bb` : '';
         },
         rfivs: () => {
           if (d.rfi.vsJam) return '';
-          const r = num(d.rfi.vsAmount) / num(d.rfi.amount);
+          const r = num(d.rfi.vsAmount) / (d.rfi.limp ? d.rfi.rate.bb : num(d.rfi.amount));
           return Number.isFinite(r) && r > 0 ? `= ${fmtRatio(r)}x` : '';
         },
         threebet: () => {
@@ -166,7 +169,16 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
           <section class="hh-sec" data-sec="rfi">
             ${head('rfi')}
             <div class="field"><span class="field-label">ポジション</span>${seg('rfi', 'position', POSITIONS)}</div>
-            ${amountInput('rfi', 'amount', 'オープン額', 'rfi')}
+            <div class="cc-amount">
+              <label class="field field-inline">
+                <span class="field-label">オープン額</span>
+                <span class="amount-wrap">
+                  <input type="text" inputmode="decimal" data-k="rfi" data-f="amount" value="${esc(d.rfi.amount)}" placeholder="${d.rfi.limp ? 'リンプ' : '0'}" autocomplete="off" ${d.rfi.limp ? 'disabled' : ''}>
+                  <em class="ratio-preview" data-preview="rfi">${preview.rfi()}</em>
+                </span>
+              </label>
+              <button class="check cc-check ${d.rfi.limp ? 'on' : ''}" data-act="limp" role="checkbox" aria-checked="${d.rfi.limp}"><span class="pick-box">${icon.check}</span>リンプイン</button>
+            </div>
             <div class="field"><span class="field-label">ハンド</span>${slots('rfi', 'cards', 2, 'タップして選択（0〜2枚）')}</div>
             <div class="field"><span class="field-label">レート</span>${rateChips('rfi')}</div>
             <div class="sub-sec">
@@ -316,6 +328,10 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
             d[k][f] = d[k][f] === b.dataset.v ? null : b.dataset.v;
             draw();
             break;
+          case 'limp':
+            d.rfi.limp = !d.rfi.limp;
+            draw();
+            break;
           case 'vsjam':
             d.rfi.vsJam = !d.rfi.vsJam;
             draw();
@@ -390,7 +406,7 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
             const now = Date.now();
             const data = {
               rfi: () => ({
-                position: d.rfi.position, amount: num(d.rfi.amount), cards: [...d.rfi.cards], rate: { ...d.rfi.rate },
+                position: d.rfi.position, limp: !!d.rfi.limp, amount: d.rfi.limp ? null : num(d.rfi.amount), cards: [...d.rfi.cards], rate: { ...d.rfi.rate },
                 vsPos: d.rfi.vsPos || null, vsAct: d.rfi.vsAct || null, myAct: d.rfi.myAct || null,
                 vsJam: !!d.rfi.vsJam, vsAmount: d.rfi.vsJam ? null : num(d.rfi.vsAmount) > 0 ? num(d.rfi.vsAmount) : null,
               }),

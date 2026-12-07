@@ -31,6 +31,24 @@ export function groupByRatio(entries, ratioFn, { withCC = false } = {}) {
   return [...map.values()].sort((a, b) => (a.value || 0) - (b.value || 0) || a.cc - b.cc);
 }
 
+/**
+ * RFIの簡易表示用グループ：リンプは「L」（SB以外）と「sbL」（SB）に分けて先頭に置き、
+ * それ以外はオープン額の倍率ごと（小さい順）
+ */
+export function groupRFI(entries) {
+  const limpGroup = (label, list) => {
+    if (!list.length) return [];
+    const g = { label, value: 0, cc: 0, hands: [], items: [] };
+    list.forEach((e) => { if (e.cards?.length) g.hands.push(e.cards); if (e.cards?.length || rfiFaced(e)) g.items.push(e); });
+    return [g];
+  };
+  return [
+    ...limpGroup('L', entries.filter((e) => e.limp && e.position !== 'SB')),
+    ...limpGroup('sbL', entries.filter((e) => e.limp && e.position === 'SB')),
+    ...groupByRatio(entries.filter((e) => !e.limp), rfiRatio),
+  ];
+}
+
 /** RFIで3betなどを受けた記録があるか */
 export const rfiFaced = (e) => !!(e.vsPos || e.vsAct || e.vsJam || e.vsAmount || e.myAct);
 
@@ -41,7 +59,8 @@ export const rfiFaced = (e) => !!(e.vsPos || e.vsAct || e.vsJam || e.vsAmount ||
  */
 export function rfiVsLabel(e, withSize = true) {
   const v = e.vsPos || e.vsAct ? `v${e.vsPos || ''}${e.vsAct || ''}` : '';
-  const size = !withSize ? '' : e.vsJam ? 'Jam' : e.vsAmount && e.amount ? `${fmtRatio(e.vsAmount / e.amount)}x` : '';
+  const base = e.limp ? e.rate?.bb : e.amount; // リンプのときは1bbを基準にする
+  const size = !withSize ? '' : e.vsJam ? 'Jam' : e.vsAmount && base ? `${fmtRatio(e.vsAmount / base)}x` : '';
   return [v, size, e.myAct || ''].filter(Boolean).join(' ');
 }
 

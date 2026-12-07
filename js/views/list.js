@@ -1,6 +1,6 @@
 // プレイヤー一覧画面
 import { state, isSeated, affName, tagName, findPlayer } from '../store.js';
-import { esc, groupByRatio, rfiRatio, tbRatio, dayLabel, rfiFaced, rfiVsLabel } from '../format.js';
+import { esc, groupByRatio, groupRFI, rfiRatio, tbRatio, dayLabel, rfiFaced, rfiVsLabel } from '../format.js';
 import { handHTML } from '../cards.js';
 import { icon } from '../icons.js';
 
@@ -74,7 +74,7 @@ export function playerItemHTML(p, selectedId) {
       </div>
     </div>
     ${affs || tags ? `<div class="chips">${affs}${tags}</div>` : ''}
-    ${statLine('RFI', groupByRatio(p.rfi, rfiRatio), true)}
+    ${statLine('RFI', groupRFI(p.rfi), true)}
     ${statLine('BBcc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position === 'BB'), rfiRatio))}
     ${statLine('SBcc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position === 'SB'), rfiRatio))}
     ${statLine('cc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position !== 'BB' && e.position !== 'SB'), rfiRatio))}
