@@ -68,6 +68,7 @@ export function playerItemHTML(p, selectedId) {
         <button class="hh-btn" data-act="hh" aria-label="HH編集"><span>HH</span></button>
       </div>
       <div class="pl-acts">
+        ${p.threebet.length ? `<button class="tb-view ${p.tbView === 'amount' ? 'is-amount' : ''}" data-act="tbview" aria-label="3betの表示切り替え"><small>3bet</small>${p.tbView === 'amount' ? '額' : 'x'}</button>` : ''}
         <button class="ic star ${seated ? 'on' : ''}" data-act="seat" aria-label="同卓">${icon.star}</button>
         <button class="ic" data-act="edit" aria-label="編集">${icon.pen}</button>
         <button class="ic" data-act="del" aria-label="削除">${icon.trash}</button>
@@ -79,7 +80,7 @@ export function playerItemHTML(p, selectedId) {
     ${statLine('SBcc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position === 'SB'), rfiRatio))}
     ${statLine('cc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position !== 'BB' && e.position !== 'SB'), rfiRatio))}
     ${statLine('3cc', groupByRatio(p.coldcall.filter((e) => e.three), rfiRatio))}
-    ${statLine('3bet', groupByRatio(p.threebet, tbRatio, { withCC: true }))}
+    ${statLine('3bet', groupByRatio(p.threebet, p.tbView === 'amount' ? (e) => Number(e.amount) : tbRatio, { withCC: true }))}
     ${traits.length ? `<ul class="traits">${traits.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
     ${memo1 ? `<div class="memo1">${icon.memo}<span>${esc(memo1)}</span></div>` : ''}
   </article>`;

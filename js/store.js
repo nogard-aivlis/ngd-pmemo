@@ -21,6 +21,7 @@ export const PF_ACTIONS = ['o', 'c'];
      rfi:      [{ id, position, amount, cards:[], rate:{sb,bb,ante}, at }],
      coldcall: [{ id, position, villainPos, amount, three, cards:[], rate:{sb,bb,ante}, at }],  // cc：amount は相手のオープン額。three=true なら3cc（amount は相手の3bet額）
      threebet: [{ id, position, openAmount, amount, cc, cards:[], rate:{sb,bb,ante}, at }],  // cc: コール人数(0-9)
+     tbView: 'ratio' | 'amount',   // 一覧の3bet表示（倍率／額）。未設定は倍率
      hh:       [{ id, situation, multiway, heroPos, pfAction, villainPos:[...], board:[], cards:[], action, note, at }],
      createdAt, updatedAt
    }],

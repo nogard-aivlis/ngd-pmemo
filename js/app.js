@@ -68,6 +68,10 @@ app.addEventListener('click', async (e) => {
     }
     case 'open': openDetail(id); break;
     case 'seat': if (p) toggleSeated(p); break;
+    case 'tbview':
+      // 3betの簡易表示：倍率 ⇔ 額（プレイヤーごとに保存。更新日時は変えない）
+      if (p) { p.tbView = p.tbView === 'amount' ? 'ratio' : 'amount'; commit(); }
+      break;
     case 'del': {
       if (!p) break;
       const ok = await confirmDialog({
