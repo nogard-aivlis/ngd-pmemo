@@ -1,7 +1,7 @@
 // HH編集画面（RFI情報・3bet情報・HH）
 import { state, uid, commit, findPlayer, POSITIONS, TB_POSITIONS, SITUATIONS, PF_ACTIONS } from '../store.js';
 import { esc, fmtRatio, rateLabel } from '../format.js';
-import { cardHTML } from '../cards.js';
+import { cardHTML, sortCards, sortBoard } from '../cards.js';
 import { hhLineHTML, villainList, ACTION_TOKENS, NOTE_TOKENS, sanitizeAction, sanitizeNote } from '../hh.js';
 import { icon } from '../icons.js';
 import { openSheet, confirmDialog, toast } from '../ui.js';
@@ -16,7 +16,8 @@ const defaultRate = () => {
 const num = (v) => (v === '' || v == null ? NaN : Number(v));
 
 const emptyOf = {
-  rfi: (rate) => ({ position: null, amount: '', cards: [], rate: rate || defaultRate() }),
+  // vs*：RFI後に3betなどを受けたときの記録（任意）。vsAct: '3'=3bet / 'c4'=cold4bet、myAct: r/c/f
+  rfi: (rate) => ({ position: null, amount: '', cards: [], rate: rate || defaultRate(), vsPos: null, vsAct: null, vsAmount: '', vsJam: false, myAct: null }),
   coldcall: (rate, three = false) => ({ position: null, villainPos: null, amount: '', three, cards: [], rate: rate || defaultRate() }),  // three: 3cc（3betへのコールドコール）
   threebet: (rate) => ({ position: null, openAmount: '', amount: '', cc: 0, cards: [], rate: rate || defaultRate() }),
   hh: () => ({ situation: null, multiway: false, heroPos: null, pfAction: null, villainPos: [], board: [], cards: [], action: '', note: '' }),
@@ -40,6 +41,10 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
     if (edit.kind === 'threebet') { d.threebet.openAmount = String(entry.openAmount ?? ''); d.threebet.cc = Number(entry.cc) || 0; }
     if (edit.kind === 'hh') { d.hh.villainPos = villainList(entry); d.hh.multiway = !!entry.multiway; }
     if (edit.kind === 'coldcall') d.coldcall.three = !!entry.three;
+    if (edit.kind === 'rfi') {
+      d.rfi.vsPos = entry.vsPos || null; d.rfi.vsAct = entry.vsAct || null; d.rfi.myAct = entry.myAct || null;
+      d.rfi.vsJam = !!entry.vsJam; d.rfi.vsAmount = entry.vsAmount ? String(entry.vsAmount) : '';
+    }
   }
   // cc は 3cc のチェックで表題が変わる
   const label = (k) => (k === 'coldcall' && d.coldcall.three ? '3cc情報' : KIND_LABEL[k]);
@@ -48,7 +53,7 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
   const isDirty = () => JSON.stringify(d) !== initial;
 
   const touched = {
-    rfi: () => !!(d.rfi.position || d.rfi.amount !== '' || d.rfi.cards.length),
+    rfi: () => !!(d.rfi.position || d.rfi.amount !== '' || d.rfi.cards.length || d.rfi.vsPos || d.rfi.vsAct || d.rfi.vsAmount !== '' || d.rfi.vsJam || d.rfi.myAct),
     coldcall: () => !!(d.coldcall.position || d.coldcall.villainPos || d.coldcall.amount !== '' || d.coldcall.cards.length),
     threebet: () => !!(d.threebet.position || d.threebet.openAmount !== '' || d.threebet.amount !== '' || d.threebet.cc > 0 || d.threebet.cards.length),
     hh: () => {
@@ -93,11 +98,19 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
         <div class="seg seg-wrap">
           ${list.map((p) => `<button class="${d[k][field] === p ? 'on' : ''}" data-act="pick" data-k="${k}" data-f="${field}" data-v="${p}">${p}</button>`).join('')}
         </div>`;
-      const slots = (k, field, max, hint) => `
+      // 値と表示が違う選択ボタン（例：'c4' を「cold4bet」と表示）
+      const segL = (k, field, list) => `
+        <div class="seg seg-wrap">
+          ${list.map(([v, t]) => `<button class="${d[k][field] === v ? 'on' : ''}" data-act="pick" data-k="${k}" data-f="${field}" data-v="${v}">${t}</button>`).join('')}
+        </div>`;
+      const slots = (k, field, max, hint) => {
+        const shown = field === 'board' ? sortBoard(d[k][field]) : sortCards(d[k][field]);
+        return `
         <button class="card-slots" data-act="cards" data-k="${k}" data-f="${field}">
-          ${Array.from({ length: max }, (_, i) => `${i === 3 || i === 4 ? '<span class="slot-gap"></span>' : ''}${cardHTML(d[k][field][i], 'lg')}`).join('')}
+          ${Array.from({ length: max }, (_, i) => `${i === 3 || i === 4 ? '<span class="slot-gap"></span>' : ''}${cardHTML(shown[i], 'lg')}`).join('')}
           <span class="slot-hint">${d[k][field].length ? '' : hint}</span>
         </button>`;
+      };
       const rateChips = (k) => {
         const cur = d[k].rate;
         const known = state.rates.some((r) => sameRate(r, cur));
@@ -135,6 +148,11 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
           const r = num(d.rfi.amount) / d.rfi.rate.bb;
           return Number.isFinite(r) && r > 0 ? `= ${fmtRatio(r)}bb` : '';
         },
+        rfivs: () => {
+          if (d.rfi.vsJam) return '';
+          const r = num(d.rfi.vsAmount) / num(d.rfi.amount);
+          return Number.isFinite(r) && r > 0 ? `= ${fmtRatio(r)}x` : '';
+        },
         threebet: () => {
           const r = num(d.threebet.amount) / num(d.threebet.openAmount);
           return Number.isFinite(r) && r > 0 ? `= ${fmtRatio(r)}x${d.threebet.cc > 0 ? `（cc:${d.threebet.cc}）` : ''}` : '';
@@ -151,6 +169,22 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
             ${amountInput('rfi', 'amount', 'オープン額', 'rfi')}
             <div class="field"><span class="field-label">ハンド</span>${slots('rfi', 'cards', 2, 'タップして選択（0〜2枚）')}</div>
             <div class="field"><span class="field-label">レート</span>${rateChips('rfi')}</div>
+            <div class="sub-sec">
+              <div class="sub-sec-title">3bet などを受けたとき<small>（任意）</small></div>
+              <div class="field"><span class="field-label">相手のポジション</span>${seg('rfi', 'vsPos', POSITIONS)}</div>
+              <div class="field"><span class="field-label">アクション</span>${segL('rfi', 'vsAct', [['3', '3bet'], ['c4', 'cold4bet']])}</div>
+              <div class="cc-amount">
+                <label class="field field-inline">
+                  <span class="field-label">額</span>
+                  <span class="amount-wrap">
+                    <input type="text" inputmode="decimal" data-k="rfi" data-f="vsAmount" value="${esc(d.rfi.vsAmount)}" placeholder="${d.rfi.vsJam ? 'Jam' : '0'}" autocomplete="off" ${d.rfi.vsJam ? 'disabled' : ''}>
+                    <em class="ratio-preview" data-preview="rfivs">${preview.rfivs()}</em>
+                  </span>
+                </label>
+                <button class="check cc-check ${d.rfi.vsJam ? 'on' : ''}" data-act="vsjam" role="checkbox" aria-checked="${d.rfi.vsJam}"><span class="pick-box">${icon.check}</span>Jam</button>
+              </div>
+              <div class="field"><span class="field-label">行ったアクション</span>${seg('rfi', 'myAct', ['r', 'c', 'f'])}</div>
+            </div>
           </section>`,
         coldcall: () => `
           <section class="hh-sec" data-sec="coldcall">
@@ -282,6 +316,10 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
             d[k][f] = d[k][f] === b.dataset.v ? null : b.dataset.v;
             draw();
             break;
+          case 'vsjam':
+            d.rfi.vsJam = !d.rfi.vsJam;
+            draw();
+            break;
           case 'three':
             d.coldcall.three = !d.coldcall.three;
             draw();
@@ -351,7 +389,11 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
             if (errs.length) { toast(errs[0]); break; }
             const now = Date.now();
             const data = {
-              rfi: () => ({ position: d.rfi.position, amount: num(d.rfi.amount), cards: [...d.rfi.cards], rate: { ...d.rfi.rate } }),
+              rfi: () => ({
+                position: d.rfi.position, amount: num(d.rfi.amount), cards: [...d.rfi.cards], rate: { ...d.rfi.rate },
+                vsPos: d.rfi.vsPos || null, vsAct: d.rfi.vsAct || null, myAct: d.rfi.myAct || null,
+                vsJam: !!d.rfi.vsJam, vsAmount: d.rfi.vsJam ? null : num(d.rfi.vsAmount) > 0 ? num(d.rfi.vsAmount) : null,
+              }),
               coldcall: () => ({ position: d.coldcall.position, villainPos: d.coldcall.villainPos || null, amount: num(d.coldcall.amount), three: !!d.coldcall.three, cards: [...d.coldcall.cards], rate: { ...d.coldcall.rate } }),
               threebet: () => ({
                 position: d.threebet.position, openAmount: num(d.threebet.openAmount), amount: num(d.threebet.amount),

@@ -1,6 +1,6 @@
 // プレイヤー詳細表示
 import { state, isSeated, affName, SITUATIONS, POSITIONS } from '../store.js';
-import { esc, fmtRatio, rfiRatio, tbRatio, rateLabel } from '../format.js';
+import { esc, fmtRatio, rfiRatio, tbRatio, rateLabel, rfiFaced, rfiVsLabel } from '../format.js';
 import { handHTML } from '../cards.js';
 import { hhLineHTML } from '../hh.js';
 import { icon } from '../icons.js';
@@ -38,7 +38,7 @@ function rfiRows(p) {
     <button class="dt-row" data-act="entry" data-kind="rfi" data-eid="${e.id}">
       <span class="dt-pos">${esc(e.position || '-')}</span>
       <span class="dt-main"><b>${fmtRatio(rfiRatio(e))}</b><small>bb</small><span class="dt-amt">${esc(e.amount)}</span></span>
-      <span class="dt-hand">${e.cards.length ? handHTML(e.cards) : ''}</span>
+      <span class="dt-hand dt-hand-vs">${e.cards.length ? handHTML(e.cards) : ''}${rfiFaced(e) ? `<span class="dt-vs">${esc(rfiVsLabel(e, true))}</span>` : ''}</span>
       <span class="dt-meta">${esc(rateLabel(e.rate))}</span>
     </button>`).join('');
 }

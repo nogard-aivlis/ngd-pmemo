@@ -1,5 +1,4 @@
 // 表示用の整形
-import { cardHTML } from './cards.js';
 
 export function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -26,9 +25,24 @@ export function groupByRatio(entries, ratioFn, { withCC = false } = {}) {
     const label = fmtRatio(ratioFn(e)) + (cc > 0 ? `(cc:${cc})` : '');
     if (!map.has(label)) map.set(label, { label, value: Math.round(ratioFn(e) * 10 + 1e-9) / 10, cc, hands: [] });
     if (e.cards?.length) map.get(label).hands.push(e.cards);
+    if (e.cards?.length || rfiFaced(e)) (map.get(label).items ||= []).push(e);
   }
   // 倍率の小さい順、同じ倍率なら cc の小さい順
   return [...map.values()].sort((a, b) => (a.value || 0) - (b.value || 0) || a.cc - b.cc);
+}
+
+/** RFIで3betなどを受けた記録があるか */
+export const rfiFaced = (e) => !!(e.vsPos || e.vsAct || e.vsJam || e.vsAmount || e.myAct);
+
+/**
+ * RFIの被3bet表示
+ * withSize=true（詳細）: vHJ3 3x f ／ false（簡易表示）: vHJ3 f
+ * 倍率は「相手の額 ÷ 自分のオープン額」。Jam のときは Jam
+ */
+export function rfiVsLabel(e, withSize = true) {
+  const v = e.vsPos || e.vsAct ? `v${e.vsPos || ''}${e.vsAct || ''}` : '';
+  const size = !withSize ? '' : e.vsJam ? 'Jam' : e.vsAmount && e.amount ? `${fmtRatio(e.vsAmount / e.amount)}x` : '';
+  return [v, size, e.myAct || ''].filter(Boolean).join(' ');
 }
 
 /** レート表示。ante が0なら省略（full=true なら常に表示） */
@@ -39,27 +53,4 @@ export function dayLabel(day) {
   const [y, m, d] = day.split('-').map(Number);
   const wd = WD[new Date(y, m - 1, d).getDay()];
   return `${y}/${m}/${d}（${wd}）`;
-}
-
-const cardsInline = (cs) => cs.map((c) => cardHTML(c)).join('');
-
-/**
- * HHの1行表示
- * 例）SRP LJo BTN /[][][] [] []/ [][] xb33c-xx-b75c R/mt
- * 未入力の項目は省略
- */
-export function hhLineHTML(h) {
-  const parts = [];
-  if (h.situation) parts.push(`<span class="hh-sit">${esc(h.situation)}</span>`);
-  if (h.heroPos || h.pfAction) parts.push(`<span class="hh-pos">${esc(h.heroPos || '')}${esc(h.pfAction || '')}</span>`);
-  if (h.villainPos) parts.push(`<span class="hh-pos">${esc(h.villainPos)}</span>`);
-  const b = h.board || [];
-  if (b.length) {
-    const seg = [cardsInline(b.slice(0, 3)), b[3] ? cardsInline([b[3]]) : '', b[4] ? cardsInline([b[4]]) : ''].filter(Boolean);
-    parts.push(`<span class="hh-board"><i>/</i>${seg.join('<span class="sp"></span>')}<i>/</i></span>`);
-  }
-  if (h.cards?.length) parts.push(`<span class="hand">${cardsInline(h.cards)}</span>`);
-  if (h.action) parts.push(`<span class="hh-act">${esc(h.action)}</span>`);
-  if (h.note) parts.push(`<span class="hh-note">${esc(h.note)}</span>`);
-  return `<span class="hh-line">${parts.join('')}</span>`;
 }

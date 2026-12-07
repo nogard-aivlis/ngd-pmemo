@@ -1,7 +1,7 @@
 // HHの1行表示
 // 例）SRP LJo BTN /[][][] [] []/ [][] xb33c-xx-b75c R/mt
 import { esc } from './format.js';
-import { cardHTML, handHTML } from './cards.js';
+import { cardHTML, handHTML, sortCards } from './cards.js';
 import { POSITIONS } from './store.js';
 
 /** 相手ポジション（複数）をポジション順に */
@@ -27,7 +27,7 @@ export function actionHTML(text) {
 
 export function boardHTML(board = []) {
   if (!board.length) return '';
-  const flop = board.slice(0, 3).map((c) => cardHTML(c)).join('');
+  const flop = sortCards(board.slice(0, 3)).map((c) => cardHTML(c)).join('');
   const rest = board.slice(3).map((c) => `<span class="hand">${cardHTML(c)}</span>`).join('');
   return `<span class="hh-board"><span class="sl">/</span><span class="hand">${flop}</span>${rest}<span class="sl">/</span></span>`;
 }

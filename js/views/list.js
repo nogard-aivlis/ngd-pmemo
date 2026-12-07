@@ -1,6 +1,6 @@
 // プレイヤー一覧画面
 import { state, isSeated, affName, tagName, findPlayer } from '../store.js';
-import { esc, groupByRatio, rfiRatio, tbRatio, dayLabel } from '../format.js';
+import { esc, groupByRatio, rfiRatio, tbRatio, dayLabel, rfiFaced, rfiVsLabel } from '../format.js';
 import { handHTML } from '../cards.js';
 import { icon } from '../icons.js';
 
@@ -37,10 +37,15 @@ export function visiblePlayers(tab) {
   return list;
 }
 
-function statLine(key, groups) {
+/** RFIの1エントリ：被3bet記録があればハンドと「vHJ3 f」を灰色背景でまとめる */
+const rfiItemHTML = (e) => rfiFaced(e)
+  ? `<span class="vs-chip">${e.cards.length ? handHTML(e.cards) : ''}<span class="vs-txt">${esc(rfiVsLabel(e, false))}</span></span>`
+  : handHTML(e.cards);
+
+function statLine(key, groups, rfiStyle = false) {
   if (!groups.length) return '';
   const body = groups
-    .map((g) => `<div class="grp"><b class="ratio">${esc(g.label)}</b>${g.hands.map((h) => handHTML(h)).join('<span class="comma">,</span>')}</div>`)
+    .map((g) => `<div class="grp"><b class="ratio">${esc(g.label)}</b>${(rfiStyle ? (g.items || []).map(rfiItemHTML) : g.hands.map((h) => handHTML(h))).join('<span class="comma">,</span>')}</div>`)
     .join('');
   return `<div class="stat"><span class="stat-k">${key}</span><div class="stat-v">${body}</div></div>`;
 }
@@ -69,7 +74,7 @@ export function playerItemHTML(p, selectedId) {
       </div>
     </div>
     ${affs || tags ? `<div class="chips">${affs}${tags}</div>` : ''}
-    ${statLine('RFI', groupByRatio(p.rfi, rfiRatio))}
+    ${statLine('RFI', groupByRatio(p.rfi, rfiRatio), true)}
     ${statLine('BBcc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position === 'BB'), rfiRatio))}
     ${statLine('SBcc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position === 'SB'), rfiRatio))}
     ${statLine('cc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position !== 'BB' && e.position !== 'SB'), rfiRatio))}

@@ -406,3 +406,13 @@ label.sys-row:active { background: var(--surface2); }
 .dt-row-group { cursor: default; }
 .hh-em { font-style: normal; font-weight: 700; color: #f2434c; background: rgba(226, 50, 60, .22); border-radius: 3px; padding: 0 1px; }
 .sys-ver { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--text) !important; }
+
+/* RFIの被3bet記録 */
+.sub-sec { border-top: 1px dashed var(--line); margin-top: 4px; padding-top: 12px; }
+.sub-sec-title { font-size: 12px; font-weight: 700; margin-bottom: 10px; }
+.sub-sec-title small { font-weight: 400; color: var(--muted); margin-left: 4px; }
+.field-inline input:disabled { opacity: .45; }
+.vs-chip { display: inline-flex; align-items: center; gap: 4px; background: #39404b; border-radius: 4px; padding: 2px 5px 2px 2px; }
+.vs-txt { font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+.dt-hand-vs { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 6px; }
+.dt-vs { font-size: 11px; font-weight: 700; white-space: nowrap; }

@@ -12,6 +12,15 @@ export function cardHTML(code, size = '') {
   return `<span class="pc s-${s} ${size}">${r}<i>${SYM[s]}</i></span>`;
 }
 
+/** 表示用の並べ替え：ランクの高い順、同じランクなら ♠>♥>♦>♣（保存データの順番は変えない） */
+export function sortCards(cards = []) {
+  return cards.filter(Boolean).sort((a, b) => RANKS.indexOf(a[0]) - RANKS.indexOf(b[0]) || SUITS.indexOf(a[1]) - SUITS.indexOf(b[1]));
+}
+/** ボードはフロップ（最初の3枚）だけ並べ替え、ターン・リバーはそのまま */
+export function sortBoard(board = []) {
+  return [...sortCards(board.slice(0, 3)), ...board.slice(3)];
+}
+
 export function handHTML(cards, size = '') {
-  return `<span class="hand">${cards.map((c) => cardHTML(c, size)).join('')}</span>`;
+  return `<span class="hand">${sortCards(cards).map((c) => cardHTML(c, size)).join('')}</span>`;
 }
