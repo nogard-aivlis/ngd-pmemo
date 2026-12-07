@@ -4,6 +4,7 @@ import { esc, rateLabel } from '../format.js';
 import { icon } from '../icons.js';
 import { openSheet, confirmDialog, promptDialog, toast } from '../ui.js';
 import { openRateForm } from './hhEditor.js';
+import { APP_VERSION } from '../version.js';
 import { downloadBackup, canShareFile, shareBackup, readBackup, applyBackup } from '../backup.js';
 
 const up = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>';
@@ -53,6 +54,9 @@ export function openSystem() {
     </div>
     <div class="sys-group">
       <button class="sys-row" data-act="backup"><span>バックアップ</span><em>書き出し・読み込み</em>${icon.chevron}</button>
+    </div>
+    <div class="sys-group">
+      <div class="sys-row sys-row-static"><span>バージョン</span><em class="sys-ver">${APP_VERSION}</em></div>
     </div>
     <p class="sys-foot">NGD P-Memo ／ データはこの端末の中だけに保存されています</p>`,
   async (b, draw) => {

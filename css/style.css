@@ -271,15 +271,16 @@ textarea { resize: none; line-height: 1.55; min-height: 44px; overflow: hidden; 
 .cp-grid { display: grid; grid-template-columns: repeat(13, 1fr); gap: 3px; }
 .cp-card {
   position: relative; aspect-ratio: 0.7; border-radius: 4px; color: #fff; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; line-height: 1; opacity: .5; border: 2px solid transparent;
+  align-items: center; justify-content: center; line-height: 1; border: 2px solid transparent;
 }
 .cp-card b { font-size: 13px; }
 .cp-card i { font-style: normal; font-size: 10px; margin-top: 2px; }
 .cp-card.s-s { background: var(--s); } .cp-card.s-h { background: var(--h); }
 .cp-card.s-d { background: var(--d); } .cp-card.s-c { background: var(--c); }
-.cp-card.on { opacity: 1; border-color: #fff; box-shadow: 0 0 0 1px #000 inset; }
+/* 未選択は明るく見やすく、選択済みは暗くする（選んだ順の番号は明るいまま） */
+.cp-card.on::after { content: ""; position: absolute; inset: -2px; border-radius: 4px; background: rgba(0, 0, 0, .62); }
 .cp-card.off { opacity: .12; }
-.cp-card em { position: absolute; top: -6px; right: -5px; background: #fff; color: #111; font-style: normal; font-size: 9px; font-weight: 800; width: 14px; height: 14px; border-radius: 50%; display: grid; place-items: center; }
+.cp-card em { z-index: 1; position: absolute; top: -6px; right: -5px; background: #fff; color: #111; font-style: normal; font-size: 9px; font-weight: 800; width: 14px; height: 14px; border-radius: 50%; display: grid; place-items: center; }
 .cp-btns { display: flex; gap: 10px; margin-top: 14px; }
 .cp-btns .btn { flex: 1; }
 
@@ -404,3 +405,4 @@ label.sys-row:active { background: var(--surface2); }
 .dt-nohand { font-size: 10px; color: var(--muted); padding: 2px 4px; border: 1px dashed var(--line); border-radius: 4px; }
 .dt-row-group { cursor: default; }
 .hh-em { font-style: normal; font-weight: 700; color: #f2434c; background: rgba(226, 50, 60, .22); border-radius: 3px; padding: 0 1px; }
+.sys-ver { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--text) !important; }
