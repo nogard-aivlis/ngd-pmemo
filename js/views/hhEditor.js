@@ -92,6 +92,7 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
         </header>
         <div class="page-body scroll"><div class="page-inner" id="hh-body"></div></div>`;
       const body = el.querySelector('#hh-body');
+      let activeField = 'action'; // 記号ボタンの入力先
       const scroller = el.querySelector('.page-body');
       const saveBtn = el.querySelector('[data-act="save"]');
 
@@ -132,17 +133,21 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
           </span>
         </label>`;
       // arrows=true：バックスペースの代わりにカーソル移動（◀ ▶）を置く
-      const tokenInput = (field, label, tokens, mode, hint, arrows = false) => `
-        <div class="field">
-          <span class="field-label">${label}<small>${hint}</small></span>
-          <input type="text" class="mono" data-k="hh" data-f="${field}" value="${esc(d.hh[field])}" inputmode="${mode}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
-          <div class="tokens">
-            ${tokens.map((t) => `<button class="tok" data-tok="${esc(t)}" data-target="${field}">${esc(t)}</button>`).join('')}
-            ${arrows
-              ? `<span class="tok-arrows"><button class="tok tok-arrow" data-tok="LEFT" data-target="${field}" aria-label="カーソルを左へ">◀</button><button class="tok tok-arrow" data-tok="RIGHT" data-target="${field}" aria-label="カーソルを右へ">▶</button></span>`
-              : `<button class="tok tok-bs" data-tok="BS" data-target="${field}" aria-label="1文字消す">⌫</button>`}
-          </div>
-        </div>`;
+      // アクション欄・備考欄を並べ、その下に記号ボタンをまとめる。ボタンは選んでいる欄（緑の枠）に入力する
+      const textFields = () => `
+        <div class="tf-row"><span class="tf-label">アクション</span>
+          <input type="text" class="mono ${activeField === 'action' ? 'is-target' : ''}" data-k="hh" data-f="action" value="${esc(d.hh.action)}" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"></div>
+        <div class="tf-row"><span class="tf-label">備考</span>
+          <input type="text" class="mono ${activeField === 'note' ? 'is-target' : ''}" data-k="hh" data-f="note" value="${esc(d.hh.note)}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"></div>
+        <p class="tf-hint">ボタンは、選んでいる欄（緑の枠）に入力されます</p>
+        <div class="tok-group"><div class="tok-title">アクション</div><div class="tokens">
+          ${ACTION_TOKENS.map((t) => `<button class="tok" data-tok="${esc(t)}">${esc(t)}</button>`).join('')}
+          <span class="tok-arrows"><button class="tok tok-arrow" data-tok="LEFT" aria-label="カーソルを左へ">◀</button><button class="tok tok-arrow" data-tok="RIGHT" aria-label="カーソルを右へ">▶</button></span>
+        </div></div>
+        <div class="tok-group"><div class="tok-title">備考</div><div class="tokens">
+          ${NOTE_TOKENS.map((t) => `<button class="tok" data-tok="${esc(t)}">${esc(t)}</button>`).join('')}
+          <button class="tok tok-bs" data-tok="BS" aria-label="1文字消す">⌫</button>
+        </div></div>`;
 
       const preview = {
         coldcall: () => {
@@ -251,8 +256,7 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
             </div>
             <div class="field"><span class="field-label">ボード<em class="req">3〜5枚</em></span>${slots('hh', 'board', 5, '')}</div>
             <div class="field"><span class="field-label">プレイヤーのハンド</span>${slots('hh', 'cards', 2, 'タップして選択（0〜2枚）')}</div>
-            ${tokenInput('action', 'アクション', ACTION_TOKENS, 'numeric', '（r c x b f AI 数字 - {}[]()<>）', true)}
-            ${tokenInput('note', '備考', NOTE_TOKENS, 'text', '（F T R / sn st mt lt r c x b f ,）')}
+            ${textFields()}
             <div class="hh-preview"><span class="field-label">表示</span><div id="hh-prev">${touched.hh() ? hhLineHTML(d.hh) : '<span class="hint">入力するとここに1行で表示されます</span>'}</div></div>
           </section>`,
       };
@@ -303,10 +307,16 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
 
       // 記号ボタン：入力欄からフォーカスを奪わない
       body.addEventListener('mousedown', (e) => { if (e.target.closest('[data-tok]')) e.preventDefault(); });
+      body.addEventListener('focusin', (e) => {
+        if (e.target.dataset?.k !== 'hh' || !['action', 'note'].includes(e.target.dataset.f)) return;
+        activeField = e.target.dataset.f;
+        body.querySelectorAll('input[data-k="hh"][data-f="action"], input[data-k="hh"][data-f="note"]').forEach((i) => i.classList.toggle('is-target', i.dataset.f === activeField));
+      });
       body.addEventListener('click', (e) => {
         const tk = e.target.closest('[data-tok]');
         if (!tk) return;
-        const input = body.querySelector(`input[data-k="hh"][data-f="${tk.dataset.target}"]`);
+        const input = body.querySelector(`input[data-k="hh"][data-f="${activeField}"]`);
+        if (!input) return;
         const focused = document.activeElement === input;
         const start = focused ? input.selectionStart : input.value.length;
         const end = focused ? input.selectionEnd : input.value.length;

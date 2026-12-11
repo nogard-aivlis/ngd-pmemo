@@ -14,8 +14,10 @@ const BRACKETS = ['{', '}', '[', ']', '(', ')', '<', '>'];
 export const ACTION_TOKENS = ['x', 'b', 'c', 'r', 'f', 'AI', '-', ...BRACKETS];
 export const NOTE_TOKENS = ['F', 'T', 'R', '/', 'sn', 'st', 'mt', 'lt', 'r', 'c', 'x', 'b', 'f', ','];
 // 入力できる文字
-export const sanitizeAction = (v) => v.replace(/[^rcxbfAI0-9\-{}[\]()<>]/g, '');
-export const sanitizeNote = (v) => v.replace(/[^FTR/snmtlrcxbf,]/g, '');
+// アクション欄・備考欄とも、アクション用・備考用のどちらの記号も入力できる
+const HH_CHARS = /[^rcxbfAI0-9\-{}[\]()<>FTR/snmtl,]/g;
+export const sanitizeAction = (v) => v.replace(HH_CHARS, '');
+export const sanitizeNote = (v) => v.replace(HH_CHARS, '');
 
 /** アクション：{ } [ ] ( ) < > でくくられた部分を括弧ごと強調 */
 export function actionHTML(text) {
