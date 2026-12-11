@@ -1,6 +1,6 @@
 // オフライン対応：アプリのファイルを端末に保存しておく
 // 更新時は VERSION を変える（変えなくても、次回起動時に裏で最新に入れ替わる）
-const VERSION = 'v23'; // js/version.js の APP_VERSION と同じにする
+const VERSION = 'v24'; // js/version.js の APP_VERSION と同じにする
 const CACHE = `ngd-pmemo-${VERSION}`;
 const FILES = [
   './',
@@ -25,6 +25,7 @@ const FILES = [
   'js/views/detail.js',
   'js/views/system.js',
   'js/views/textEditor.js',
+  'js/views/hhAuto.js',
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/icon-maskable-192.png',

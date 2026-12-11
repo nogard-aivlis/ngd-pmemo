@@ -70,7 +70,7 @@ export function playerItemHTML(p, selectedId) {
     <div class="pl-head">
       <div class="pl-name-wrap">
         <span class="pl-name">${esc(p.name)}</span>
-        <button class="hh-btn" data-act="hh" aria-label="HH編集"><span>HH</span></button>
+        <button class="hh-btn" data-act="hh" aria-label="HH自動入力"><span>HH</span></button>
       </div>
       <div class="pl-acts">
         ${p.threebet.length ? `<button class="tb-view ${p.tbView === 'amount' ? 'is-amount' : ''}" data-act="tbview" aria-label="3betの表示切り替え"><small>3bet</small>${p.tbView === 'amount' ? '額' : 'x'}</button>` : ''}

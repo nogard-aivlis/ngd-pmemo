@@ -7,6 +7,7 @@ import { openEditor } from './views/editor.js';
 import { openHHEditor } from './views/hhEditor.js';
 import { openSystem } from './views/system.js';
 import { openTextEditor } from './views/textEditor.js';
+import { openHHAuto } from './views/hhAuto.js';
 import { confirmDialog, toast, pushLayer, popLayer } from './ui.js';
 
 const ui = { tab: 'all', selectedId: null, detailOpen: false };
@@ -98,7 +99,9 @@ app.addEventListener('click', async (e) => {
       });
       break;
     case 'edit': if (p) openEditor({ playerId: id }); break;
-    case 'hh': if (p) openHHEditor({ playerId: id }); break;
+    // 名前横の[HH]ボタン → 自動入力
+    case 'hh': if (p) openHHAuto({ playerId: id }); break;
+    case 'hh-auto': if (p) openHHAuto({ playerId: id }); break;
     case 'entry':
       if (suppressClick) { suppressClick = false; break; }
       if (p) openHHEditor({ playerId: id, edit: { kind: b.dataset.kind, id: b.dataset.eid } });

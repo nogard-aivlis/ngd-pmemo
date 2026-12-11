@@ -444,3 +444,12 @@ label.sys-row:active { background: var(--surface2); }
 .hand.combo { gap: 0; }
 .hand.combo .pc-combo:first-child:not(:last-child) { border-radius: 3px 0 0 3px; }
 .hand.combo .pc-combo:last-child:not(:first-child) { border-radius: 0 3px 3px 0; }
+
+/* 詳細のHH欄：[AUTO][手動] */
+.dt-hh-btns { display: inline-flex; gap: 6px; }
+.dt-btn { height: 24px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface2); font-size: 11px; font-weight: 700; color: var(--text); }
+.dt-btn:active { transform: scale(.95); }
+.dt-btn-auto { border-color: var(--accent); color: var(--accent); letter-spacing: .04em; }
+.auto-todo { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 40px 10px; }
+.auto-todo b { font-size: 16px; color: var(--accent); letter-spacing: .08em; }
+.auto-todo p { margin: 0; color: var(--text); font-size: 13px; }
