@@ -70,7 +70,7 @@ export function openHHAuto({ playerId } = {}) {
       next: () => 'hero',
     },
     hero: {
-      q: 'プレイヤーのポジションとPFアクション',
+      q: 'プレイヤー情報',
       sub: () => `${esc(player.name)}　両方選ぶと次へ進みます`,
       body: () => `
         <div class="auto-sub">ポジション</div>${big('hero', POSITIONS, (v) => d.heroPos === v)}
@@ -197,7 +197,6 @@ export function openHHAuto({ playerId } = {}) {
             <button class="check ai-check ${ui.ai ? 'on' : ''}" data-act="ai" role="checkbox" aria-checked="${ui.ai}"><span class="pick-box">${icon.check}</span>AI</button>
             <button class="btn act-cancel" data-act="mode-cancel">やめる</button>
           </div>
-          <div class="auto-next-row"><button class="btn btn-primary auto-next" data-act="amt-next" ${amtOk() ? '' : 'disabled'}>次へ ▶</button></div>
         </div>`;
     } else if (o.facing) {
       controls = `
@@ -296,7 +295,7 @@ export function openHHAuto({ playerId } = {}) {
       <p class="tf-hint">ボタンは、選んでいる欄（緑の枠）に入力されます</p>
       ${tokenRow('アクション', ACTION_TOKENS, 'arrows')}
       ${tokenRow('備考', NOTE_TOKENS, 'bs')}
-      <div class="auto-next-row"><button class="btn btn-primary auto-next" data-act="save">保存</button></div>`,
+      `,
     ok: () => true,
     noNext: true,
     next: () => null,
@@ -334,13 +333,22 @@ export function openHHAuto({ playerId } = {}) {
         return parts.join('　');
       };
 
+      // 表題の右のボタン（キーボードと重ならないよう上に置く）
+      const headButton = (s) => {
+        if (cur() === 'final') return '<button class="btn btn-primary auto-next" data-act="save">保存</button>';
+        if (/^act\d$/.test(cur())) return ui.mode ? `<button class="btn btn-primary auto-next" data-act="amt-next" ${amtOk() ? '' : 'disabled'}>次へ ▶</button>` : '';
+        return s.noNext ? '' : `<button class="btn btn-primary auto-next" data-act="next" ${s.ok() ? '' : 'disabled'}>次へ ▶</button>`;
+      };
       const draw = () => {
         const s = screens[cur()];
         s.enter?.();
         body.innerHTML = `
-          <h2 class="auto-q">${s.q}${s.sub ? `<small>${s.sub()}</small>` : ''}</h2>
+          <div class="auto-head">
+            <h2 class="auto-q">${s.q}${s.sub ? `<small>${s.sub()}</small>` : ''}</h2>
+            ${headButton(s)}
+          </div>
           ${s.body()}
-          ${s.noNext ? '' : `<div class="auto-next-row"><button class="btn btn-primary auto-next" data-act="next" ${s.ok() ? '' : 'disabled'}>次へ ▶</button></div>`}`;
+`;
         summary.textContent = summaryText();
         el.querySelector('[data-act="back"]').disabled = stack.length <= 1;
         el.querySelector('.page-body').scrollTop = 0;
