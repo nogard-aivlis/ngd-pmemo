@@ -192,7 +192,15 @@ export function openEditor({ playerId = null, presetAffId = null, onSaved } = {}
             }
             commit();
             close({ force: true });
-            toast(target ? '保存しました' : `「${data.name}」を追加しました`);
+            const sameName = state.players.some((x) => x.id !== id && x.name === data.name);
+            if (sameName) {
+              confirmDialog({
+                title: '同じ名前のプレイヤーがいます',
+                message: `「${data.name}」という名前のプレイヤーがすでにいます。${target ? '' : '別のプレイヤーとして追加しました。'}`,
+                okText: 'OK',
+                alert: true,
+              });
+            } else toast(target ? '保存しました' : `「${data.name}」を追加しました`);
             onSaved?.(id);
             break;
           }

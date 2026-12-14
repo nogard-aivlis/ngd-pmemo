@@ -49,6 +49,21 @@ export function groupRFI(entries) {
   ];
 }
 
+/**
+ * レートごとに分ける（bb → sb → ante の小さい順）
+ * 戻り値 [{ key, label, rate, entries }]
+ */
+export function splitByRate(entries) {
+  const map = new Map();
+  for (const e of entries) {
+    const r = e.rate || {};
+    const key = rateLabel(r, true);
+    if (!map.has(key)) map.set(key, { key, label: rateLabel(r), rate: r, entries: [] });
+    map.get(key).entries.push(e);
+  }
+  return [...map.values()].sort((a, b) => a.rate.bb - b.rate.bb || a.rate.sb - b.rate.sb || a.rate.ante - b.rate.ante);
+}
+
 /** RFIで3betなどを受けた記録があるか */
 export const rfiFaced = (e) => !!(e.vsPos || e.vsAct || e.vsJam || e.vsAmount || e.myAct);
 

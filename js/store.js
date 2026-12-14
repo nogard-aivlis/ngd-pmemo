@@ -94,7 +94,7 @@ export function migrate(raw) {
   const s = { ...d, ...raw, settings: { ...d.settings, ...(raw?.settings || {}) } };
   s.players = (s.players || []).map((p) => ({
     affiliationIds: [], tagIds: [], traits: ['', '', ''], appearance: '', memo: '',
-    seatedDay: null, rfi: [], coldcall: [], threebet: [], hh: [], createdAt: Date.now(), updatedAt: Date.now(),
+    seatedDay: null, rfi: [], coldcall: [], threebet: [], hh: [], createdAt: null, updatedAt: null,
     ...p,
   }));
   s.players.forEach((p) => p.threebet.forEach((e) => { if (e.cc == null) e.cc = 0; }));
@@ -196,6 +196,13 @@ export function toggleSeated(p) {
 export function deletePlayer(id) {
   state.players = state.players.filter((p) => p.id !== id);
   state.history = state.history.filter((h) => h.playerId !== id);
+  commit();
+}
+
+/** 入力中に選んだ（追加した）レートを、次からのデフォルトにする */
+export function useRate(r) {
+  if (!r || state.defaultRateId === r.id) return;
+  state.defaultRateId = r.id;
   commit();
 }
 

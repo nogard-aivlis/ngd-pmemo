@@ -13,11 +13,28 @@ export const villainList = (h) => {
 const BRACKETS = ['{', '}', '[', ']', '(', ')', '<', '>'];
 export const ACTION_TOKENS = ['x', 'b', 'c', 'r', 'f', 'AI', '-', ...BRACKETS];
 export const NOTE_TOKENS = ['F', 'T', 'R', '/', 'sn', 'st', 'mt', 'lt', 'r', 'c', 'x', 'b', 'f', ','];
+export const DIGIT_TOKENS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '?'];
 // 入力できる文字
 // アクション欄・備考欄とも、アクション用・備考用のどちらの記号も入力できる
-const HH_CHARS = /[^rcxbfAI0-9\-{}[\]()<>FTR/snmtl,]/g;
+const HH_CHARS = /[^rcxbfAI0-9\-{}[\]()<>FTR/snmtl,?]/g;
 export const sanitizeAction = (v) => v.replace(HH_CHARS, '');
 export const sanitizeNote = (v) => v.replace(HH_CHARS, '');
+
+/**
+ * キーボードの出し入れ（アクション・備考欄）
+ * on=false：inputmode=none にして、タップしてもシステムのキーボードを出さない
+ * 切り替えたあと、選んでいる欄にカーソル位置を保ったままフォーカスし直す
+ */
+export function setKeyboard(inputs, active, on) {
+  inputs.forEach((i) => i.setAttribute('inputmode', on ? 'text' : 'none'));
+  if (!active) return;
+  const s = active.selectionStart ?? active.value.length;
+  const e = active.selectionEnd ?? active.value.length;
+  active.blur();
+  setTimeout(() => { active.focus(); try { active.setSelectionRange(s, e); } catch { /* noop */ } }, 30);
+}
+
+export const kbdButtonHTML = (on) => `<button class="tok tok-kbd ${on ? 'on' : ''}" data-tok="KBD" aria-pressed="${on}">⌨ キーボード${on ? 'を閉じる' : ''}</button>`;
 
 /** アクション：{ } [ ] ( ) < > でくくられた部分を括弧ごと強調 */
 export function actionHTML(text) {

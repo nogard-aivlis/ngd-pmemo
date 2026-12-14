@@ -1,11 +1,14 @@
 // HH編集画面（RFI情報・3bet情報・HH）
-import { state, uid, commit, findPlayer, POSITIONS, TB_POSITIONS, SITUATIONS, PF_ACTIONS } from '../store.js';
+import { state, uid, commit, findPlayer, useRate, POSITIONS, TB_POSITIONS, SITUATIONS, PF_ACTIONS } from '../store.js';
 import { esc, fmtRatio, rateLabel } from '../format.js';
 import { cardHTML, sortCards, sortBoard } from '../cards.js';
-import { hhLineHTML, villainList, ACTION_TOKENS, NOTE_TOKENS, sanitizeAction, sanitizeNote } from '../hh.js';
+import { hhLineHTML, villainList, ACTION_TOKENS, NOTE_TOKENS, DIGIT_TOKENS, sanitizeAction, sanitizeNote, setKeyboard, kbdButtonHTML } from '../hh.js';
 import { icon } from '../icons.js';
 import { openSheet, confirmDialog, toast } from '../ui.js';
 import { openCardPicker } from './cardPicker.js';
+import { hasSame } from '../dedup.js';
+import { swapHH } from '../hhSwap.js';
+import { openPlayerPick, openChoice } from './playerPick.js';
 
 const KIND_LABEL = { rfi: 'RFI情報', coldcall: 'cc情報', threebet: '3bet情報', hh: 'HH' };
 const sameRate = (a, b) => a && b && +a.sb === +b.sb && +a.bb === +b.bb && +a.ante === +b.ante;
@@ -28,7 +31,10 @@ const emptyOf = {
  * 追加：openHHEditor({ playerId })  ／ 1セクションだけ追加：openHHEditor({ playerId, only: 'rfi' })
  * 編集：openHHEditor({ playerId, edit: { kind: 'rfi'|'coldcall'|'threebet'|'hh', id } })
  */
-export function openHHEditor({ playerId, edit = null, only = null, three = false, onSaved } = {}) {
+/**
+ * preset：HHを最初から入れた状態で開く（別のプレイヤーからのコピー用。only: 'hh' と一緒に使う）
+ */
+export function openHHEditor({ playerId, edit = null, only = null, three = false, preset = null, onSaved } = {}) {
   const player = findPlayer(playerId);
   if (!player) return;
   const entry = edit ? player[edit.kind].find((x) => x.id === edit.id) : null;
@@ -51,6 +57,7 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
   // cc は 3cc のチェックで表題が変わる
   const label = (k) => (k === 'coldcall' && d.coldcall.three ? '3cc情報' : KIND_LABEL[k]);
   const sections = edit ? [edit.kind] : only ? [only] : ['rfi', 'coldcall', 'threebet', 'hh'];
+  if (preset && !edit) d.hh = { ...emptyOf.hh(), ...JSON.parse(JSON.stringify(preset)) };
   const initial = JSON.stringify(d);
   const isDirty = () => JSON.stringify(d) !== initial;
 
@@ -93,6 +100,7 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
         <div class="page-body scroll"><div class="page-inner" id="hh-body"></div></div>`;
       const body = el.querySelector('#hh-body');
       let activeField = 'action'; // 記号ボタンの入力先
+      let kbd = false; // システムのキーボードを出すか（普段は出さない）
       const scroller = el.querySelector('.page-body');
       const saveBtn = el.querySelector('[data-act="save"]');
 
@@ -102,6 +110,14 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
           ${list.map((p) => `<button class="${d[k][field] === p ? 'on' : ''}" data-act="pick" data-k="${k}" data-f="${field}" data-v="${p}">${p}</button>`).join('')}
         </div>`;
       // 値と表示が違う選択ボタン（例：'c4' を「cold4bet」と表示）
+      // レートを選んだら：そのセクションに入れ、デフォルトも変える。
+      // まだ何も入力していないほかのセクションも同じレートにそろえる
+      const setRate = (k, r) => {
+        const v = { sb: r.sb, bb: r.bb, ante: r.ante };
+        d[k].rate = v;
+        for (const k2 of ['rfi', 'coldcall', 'threebet']) if (k2 !== k && sections.includes(k2) && !touched[k2]()) d[k2].rate = { ...v };
+        useRate(r);
+      };
       const segL = (k, field, list) => `
         <div class="seg seg-wrap">
           ${list.map(([v, t]) => `<button class="${d[k][field] === v ? 'on' : ''}" data-act="pick" data-k="${k}" data-f="${field}" data-v="${v}">${t}</button>`).join('')}
@@ -136,13 +152,16 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
       // アクション欄・備考欄を並べ、その下に記号ボタンをまとめる。ボタンは選んでいる欄（緑の枠）に入力する
       const textFields = () => `
         <div class="tf-row"><span class="tf-label">アクション</span>
-          <input type="text" class="mono ${activeField === 'action' ? 'is-target' : ''}" data-k="hh" data-f="action" value="${esc(d.hh.action)}" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"></div>
+          <input type="text" class="mono ${activeField === 'action' ? 'is-target' : ''}" data-k="hh" data-f="action" value="${esc(d.hh.action)}" inputmode="${kbd ? 'text' : 'none'}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"></div>
         <div class="tf-row"><span class="tf-label">備考</span>
-          <input type="text" class="mono ${activeField === 'note' ? 'is-target' : ''}" data-k="hh" data-f="note" value="${esc(d.hh.note)}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"></div>
-        <p class="tf-hint">ボタンは、選んでいる欄（緑の枠）に入力されます</p>
+          <input type="text" class="mono ${activeField === 'note' ? 'is-target' : ''}" data-k="hh" data-f="note" value="${esc(d.hh.note)}" inputmode="${kbd ? 'text' : 'none'}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"></div>
+        <div class="tf-hint-row"><p class="tf-hint">ボタンは、選んでいる欄（緑の枠）に入力されます</p>${kbdButtonHTML(kbd)}</div>
         <div class="tok-group"><div class="tok-title">アクション</div><div class="tokens">
           ${ACTION_TOKENS.map((t) => `<button class="tok" data-tok="${esc(t)}">${esc(t)}</button>`).join('')}
           <span class="tok-arrows"><button class="tok tok-arrow" data-tok="LEFT" aria-label="カーソルを左へ">◀</button><button class="tok tok-arrow" data-tok="RIGHT" aria-label="カーソルを右へ">▶</button></span>
+        </div></div>
+        <div class="tok-group"><div class="tok-title">数字</div><div class="tokens tokens-digits">
+          ${DIGIT_TOKENS.map((t) => `<button class="tok" data-tok="${esc(t)}">${esc(t)}</button>`).join('')}
         </div></div>
         <div class="tok-group"><div class="tok-title">備考</div><div class="tokens">
           ${NOTE_TOKENS.map((t) => `<button class="tok" data-tok="${esc(t)}">${esc(t)}</button>`).join('')}
@@ -279,6 +298,7 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
       const draw = () => {
         const y = scroller.scrollTop;
         body.innerHTML = sections.map((k) => sectionHTML[k]()).join('') +
+          (edit && edit.kind === 'hh' ? '<button class="btn btn-block btn-copy" data-act="copy-swap">⇄ 相手側の視点で、別のプレイヤーにコピー</button>' : '') +
           (edit ? `<button class="btn btn-block btn-danger-outline" data-act="delete">この${label(edit.kind).replace('情報', '')}を削除</button>` : '');
         scroller.scrollTop = y;
         refreshButtons();
@@ -317,6 +337,12 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
         if (!tk) return;
         const input = body.querySelector(`input[data-k="hh"][data-f="${activeField}"]`);
         if (!input) return;
+        if (tk.dataset.tok === 'KBD') {
+          kbd = !kbd;
+          tk.outerHTML = kbdButtonHTML(kbd);
+          setKeyboard([...body.querySelectorAll('input[data-k="hh"][data-f="action"], input[data-k="hh"][data-f="note"]')], input, kbd);
+          return;
+        }
         const focused = document.activeElement === input;
         const start = focused ? input.selectionStart : input.value.length;
         const end = focused ? input.selectionEnd : input.value.length;
@@ -400,17 +426,39 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
           }
           case 'rate': {
             const r = state.rates.find((x) => x.id === b.dataset.id);
-            if (r) d[k].rate = { sb: r.sb, bb: r.bb, ante: r.ante };
+            if (r) setRate(k, r);
             draw();
             break;
           }
           case 'rate-add':
-            openRateForm((r) => { d[k].rate = { sb: r.sb, bb: r.bb, ante: r.ante }; draw(); });
+            openRateForm((r) => { setRate(k, r); draw(); });
             break;
           case 'clear':
             d[k] = emptyOf[k](d[k].rate, k === 'coldcall' ? d.coldcall.three : undefined);
             draw();
             break;
+          case 'copy-swap': {
+            // 保存済みのこのHHを、相手側のポジションから見た形に入れ替えて、別のプレイヤーに追加する
+            const src = JSON.parse(JSON.stringify(entry));
+            const vs = villainList(src);
+            if (!vs.length) { toast('相手のポジションが入っていないHHはコピーできません'); break; }
+            const goPick = (newPos) => openPlayerPick({
+              title: `${newPos} にいたプレイヤーを選ぶ`,
+              hint: 'ポジションを入れ替えたHHを、このプレイヤーに追加します（ハンドは空になります）',
+              excludeId: playerId,
+              onPick: (targetId) => {
+                const { entry: swapped, actionOk } = swapHH(src, newPos);
+                close({ force: true });
+                setTimeout(() => {
+                  openHHEditor({ playerId: targetId, only: 'hh', preset: swapped, onSaved });
+                  if (!actionOk) toast('アクションの [ ] を自動で付け替えられませんでした。手で直してください');
+                }, 250);
+              },
+            });
+            if (vs.length === 1) goPick(vs[0]);
+            else openChoice({ title: 'どの相手の視点にしますか？', message: 'コピー先のプレイヤーがいたポジションを選んでください', options: vs, onPick: goPick });
+            break;
+          }
           case 'delete': {
             const ok = await confirmDialog({ title: `この${label(edit.kind).replace('情報', '')}を削除しますか？`, okText: '削除', danger: true });
             if (!ok) break;
@@ -447,18 +495,24 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
             };
             const prefix = { rfi: 'r', coldcall: 'c', threebet: 'b', hh: 'h' };
             const added = [];
+            const skipped = []; // 完全に同じデータがあったので追加しなかったもの
             if (edit) Object.assign(entry, data[edit.kind]());
             else {
               for (const k2 of sections) {
                 if (!touched[k2]()) continue;
-                player[k2].push({ id: uid(prefix[k2]), ...data[k2](), at: now });
-                added.push({ rfi: 'RFI', coldcall: d.coldcall.three ? '3cc' : 'cc', threebet: '3bet', hh: 'HH' }[k2]);
+                const label = { rfi: 'RFI', coldcall: d.coldcall.three ? '3cc' : 'cc', threebet: '3bet', hh: 'HH' }[k2];
+                const item = data[k2]();
+                if (hasSame(player, k2, item)) { skipped.push(label); continue; }
+                player[k2].push({ id: uid(prefix[k2]), ...item, at: now });
+                added.push(label);
               }
             }
-            player.updatedAt = now;
+            if (edit || added.length) player.updatedAt = now;
             commit();
             close({ force: true });
-            toast(edit ? '保存しました' : `${added.join('・')}を追加しました`);
+            if (edit) toast('保存しました');
+            else if (!added.length) toast(`同じ${skipped.join('・')}がすでにあるため、追加しませんでした`);
+            else toast(`${added.join('・')}を追加しました${skipped.length ? `（${skipped.join('・')}は同じデータがあるため追加なし）` : ''}`);
             onSaved?.();
             break;
           }

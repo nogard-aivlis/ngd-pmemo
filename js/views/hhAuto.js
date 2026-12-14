@@ -1,11 +1,12 @@
 // HHの自動入力（時系列順に1画面ずつ入力していく）
 // 前半：シチュエーション〜レート・オープン額／後半：ボードとアクション（フロップ〜リバー）
-import { state, findPlayer, commit, uid, POSITIONS, SITUATIONS, PF_ACTIONS } from '../store.js';
+import { state, findPlayer, commit, uid, useRate, POSITIONS, SITUATIONS, PF_ACTIONS } from '../store.js';
 import { esc, rateLabel } from '../format.js';
 import { icon } from '../icons.js';
 import { openSheet, confirmDialog, toast } from '../ui.js';
-import { hhLineHTML, ACTION_TOKENS, NOTE_TOKENS, sanitizeAction, sanitizeNote } from '../hh.js';
+import { hhLineHTML, ACTION_TOKENS, NOTE_TOKENS, DIGIT_TOKENS, sanitizeAction, sanitizeNote, setKeyboard, kbdButtonHTML } from '../hh.js';
 import { openRateForm } from './hhEditor.js';
+import { hasSame } from '../dedup.js';
 import { orderInfo, seatList, preflopPot, runHand, actionString } from '../hhEngine.js';
 import { RANKS, SUITS, cardHTML, sortBoard, sortCards } from '../cards.js';
 
@@ -255,11 +256,12 @@ export function openHHAuto({ playerId } = {}) {
   });
   // 最終画面の記号ボタン：アクション欄・備考欄のうち、選択中の欄に入力する
   let activeField = 'action';
+  let kbd = false; // システムのキーボードを出すか（普段は出さない）
   const tokenRow = (title, tokens, extra) => `
     <div class="tok-group"><div class="tok-title">${title}</div>
     <div class="tokens">
       ${tokens.map((t) => `<button class="tok" data-tok="${esc(t)}">${esc(t)}</button>`).join('')}
-      ${extra === 'arrows'
+      ${extra === 'none' ? '' : extra === 'arrows'
         ? `<span class="tok-arrows"><button class="tok tok-arrow" data-tok="LEFT" aria-label="カーソルを左へ">◀</button><button class="tok tok-arrow" data-tok="RIGHT" aria-label="カーソルを右へ">▶</button></span>`
         : `<button class="tok tok-bs" data-tok="BS" aria-label="1文字消す">⌫</button>`}
     </div></div>`;
@@ -289,11 +291,12 @@ export function openHHAuto({ playerId } = {}) {
       <div class="auto-sub">最終出力</div>
       <div class="auto-preview" id="auto-preview">${hhLineHTML(entry())}</div>
       <div class="tf-row"><span class="tf-label">アクション</span>
-        <input type="text" class="mono ${activeField === 'action' ? 'is-target' : ''}" data-tf="action" value="${esc(d.action)}" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+        <input type="text" class="mono ${activeField === 'action' ? 'is-target' : ''}" data-tf="action" value="${esc(d.action)}" inputmode="${kbd ? 'text' : 'none'}" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
       <div class="tf-row"><span class="tf-label">備考</span>
-        <input type="text" class="mono ${activeField === 'note' ? 'is-target' : ''}" data-tf="note" value="${esc(d.note)}" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
-      <p class="tf-hint">ボタンは、選んでいる欄（緑の枠）に入力されます</p>
+        <input type="text" class="mono ${activeField === 'note' ? 'is-target' : ''}" data-tf="note" value="${esc(d.note)}" inputmode="${kbd ? 'text' : 'none'}" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+      <div class="tf-hint-row"><p class="tf-hint">ボタンは、選んでいる欄（緑の枠）に入力されます</p>${kbdButtonHTML(kbd)}</div>
       ${tokenRow('アクション', ACTION_TOKENS, 'arrows')}
+      ${tokenRow('数字', DIGIT_TOKENS, 'none')}
       ${tokenRow('備考', NOTE_TOKENS, 'bs')}
       `,
     ok: () => true,
@@ -381,6 +384,11 @@ export function openHHAuto({ playerId } = {}) {
         const r = engine();
         if (r.handOver) { stack.push('final'); draw(); return; }
         if (r.toAct != null && r.street === k) { draw(); return; } // 同じストリートの次の人
+        // オールインで、この先アクションできる人が2人未満 → 以降のボードは入力せず確認画面へ
+        if (k < 2 && r.streets[k + 1] && r.streets[k + 1].skipped) {
+          for (let i = BOARD_RANGE[k + 1][0]; i < 5; i++) d.board[i] = null;
+          stack.push('final'); draw(); return;
+        }
         stack.push(k < 2 ? `board${k + 1}` : 'final');
         draw();
       };
@@ -429,6 +437,12 @@ export function openHHAuto({ playerId } = {}) {
         if (!tk) return;
         const input = body.querySelector(`input[data-tf="${activeField}"]`);
         if (!input || tk.disabled) return;
+        if (tk.dataset.tok === 'KBD') {
+          kbd = !kbd;
+          tk.outerHTML = kbdButtonHTML(kbd);
+          setKeyboard([...body.querySelectorAll('input[data-tf]')], input, kbd);
+          return;
+        }
         const focused = document.activeElement === input;
         const start = focused ? input.selectionStart : input.value.length;
         const end = focused ? input.selectionEnd : input.value.length;
@@ -467,7 +481,7 @@ export function openHHAuto({ playerId } = {}) {
           case 'slot': d.heroSlot = Number(v); break;
           case 'rate': {
             const r = state.rates.find((x) => x.id === b.dataset.id);
-            if (r) d.rate = { sb: r.sb, bb: r.bb, ante: r.ante };
+            if (r) { d.rate = { sb: r.sb, bb: r.bb, ante: r.ante }; useRate(r); }
             break;
           }
           case 'card': {
@@ -506,6 +520,12 @@ export function openHHAuto({ playerId } = {}) {
           }
           case 'save': {
             const en = entry();
+            if (hasSame(player, 'hh', en)) {
+              // 完全に同じHHがあれば追加しない
+              close({ force: true });
+              toast('同じHHがすでにあるため、追加しませんでした');
+              return;
+            }
             player.hh.push({ id: uid('h'), ...en, at: Date.now() });
             player.updatedAt = Date.now();
             commit();
@@ -514,7 +534,7 @@ export function openHHAuto({ playerId } = {}) {
             return;
           }
           case 'rate-add':
-            openRateForm((r) => { d.rate = { sb: r.sb, bb: r.bb, ante: r.ante }; draw(); });
+            openRateForm((r) => { d.rate = { sb: r.sb, bb: r.bb, ante: r.ante }; useRate(r); draw(); });
             return;
           default: return;
         }

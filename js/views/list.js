@@ -1,6 +1,6 @@
 // プレイヤー一覧画面
-import { state, isSeated, affName, tagName, findPlayer } from '../store.js';
-import { esc, groupByRatio, groupRFI, rfiRatio, tbRatio, dayLabel, rfiFaced, rfiVsLabel } from '../format.js';
+import { state, isSeated, affName, tagName, findPlayer, ymd } from '../store.js';
+import { esc, groupByRatio, groupRFI, splitByRate, rfiRatio, tbRatio, dayLabel, rfiFaced, rfiVsLabel } from '../format.js';
 import { comboHandHTML } from '../cards.js';
 import { icon } from '../icons.js';
 
@@ -11,6 +11,7 @@ export function tabsList() {
     { id: 'all', label: '全て' },
     { id: 'seated', label: '同卓' },
     ...state.affiliations.map((a) => ({ id: 'aff:' + a.id, label: a.name })),
+    { id: 'recent', label: '更新順' },
     { id: 'history', label: '履歴' },
   ];
 }
@@ -32,7 +33,9 @@ export function visiblePlayers(tab) {
   if (s.seatedOnly) list = list.filter(isSeated);
   if (s.tagFilter.length) list = list.filter((p) => p.tagIds.some((t) => s.tagFilter.includes(t)));
   list = [...list];
-  if (s.sort === 'updated') list.sort((a, b) => b.updatedAt - a.updatedAt);
+  // 更新順タブ：並び替えの設定に関係なく、最終更新の新しい順（更新日時がないものは一番下）
+  if (tab === 'recent') list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0) || collator.compare(a.name, b.name));
+  else if (s.sort === 'updated') list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   else list.sort((a, b) => collator.compare(a.name, b.name));
   return list;
 }
@@ -42,12 +45,21 @@ const rfiItemHTML = (e) => rfiFaced(e)
   ? `<span class="vs-chip">${e.cards.length ? comboHandHTML(e.cards) : ''}<span class="vs-txt">${esc(rfiVsLabel(e, false))}</span></span>`
   : comboHandHTML(e.cards);
 
+const groupsHTML = (groups, rfiStyle = false) => groups
+  .map((g) => `<div class="grp"><b class="ratio">${esc(g.label)}</b>${(rfiStyle ? (g.items || []).map(rfiItemHTML) : g.hands.map((h) => comboHandHTML(h))).join('<span class="comma">,</span>')}</div>`)
+  .join('');
+
 function statLine(key, groups, rfiStyle = false) {
   if (!groups.length) return '';
-  const body = groups
-    .map((g) => `<div class="grp"><b class="ratio">${esc(g.label)}</b>${(rfiStyle ? (g.items || []).map(rfiItemHTML) : g.hands.map((h) => comboHandHTML(h))).join('<span class="comma">,</span>')}</div>`)
-    .join('');
-  return `<div class="stat"><span class="stat-k">${key}</span><div class="stat-v">${body}</div></div>`;
+  return `<div class="stat"><span class="stat-k">${key}</span><div class="stat-v">${groupsHTML(groups, rfiStyle)}</div></div>`;
+}
+
+/** RFI：レートごとに分けて表示（レートが2種類以上あるときは、レート名の見出しを付ける） */
+function rfiStatLine(rfi) {
+  if (!rfi.length) return '';
+  const byRate = splitByRate(rfi);
+  const body = byRate.map((rg) => `${byRate.length > 1 ? `<div class="rate-sub">${esc(rg.label)}</div>` : ''}${groupsHTML(groupRFI(rg.entries), true)}`).join('');
+  return `<div class="stat"><span class="stat-k">RFI</span><div class="stat-v">${body}</div></div>`;
 }
 
 export function playerItemHTML(p, selectedId) {
@@ -80,7 +92,7 @@ export function playerItemHTML(p, selectedId) {
       </div>
     </div>
     ${affs || tags ? `<div class="chips">${affs}${tags}</div>` : ''}
-    ${statLine('RFI', groupRFI(p.rfi), true)}
+    ${rfiStatLine(p.rfi)}
     ${statLine('BBcc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position === 'BB'), rfiRatio))}
     ${statLine('SBcc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position === 'SB'), rfiRatio))}
     ${statLine('cc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position !== 'BB' && e.position !== 'SB'), rfiRatio))}
@@ -90,6 +102,40 @@ export function playerItemHTML(p, selectedId) {
     ${memo1 ? `<div class="memo1">${icon.memo}<span>${esc(memo1)}</span></div>` : ''}
     ${marks ? `<span class="pl-marks">${marks}</span>` : ''}
   </article>`;
+}
+
+/** 更新順タブ用：名前の1行だけ（名前・HH・★・ペン・ゴミ箱） */
+function compactItemHTML(p, selectedId) {
+  const seated = isSeated(p);
+  return `
+  <article class="pl pl-compact ${p.id === selectedId ? 'sel' : ''} ${seated ? 'is-seated' : ''}" data-act="open" data-id="${p.id}">
+    <div class="pl-head">
+      <div class="pl-name-wrap">
+        <span class="pl-name">${esc(p.name)}</span>
+        <button class="hh-btn" data-act="hh" aria-label="HH自動入力"><span>HH</span></button>
+      </div>
+      <div class="pl-acts">
+        <button class="ic star ${seated ? 'on' : ''}" data-act="seat" aria-label="同卓">${icon.star}</button>
+        <button class="ic" data-act="edit" aria-label="編集">${icon.pen}</button>
+        <button class="ic" data-act="del" aria-label="削除">${icon.trash}</button>
+      </div>
+    </div>
+  </article>`;
+}
+
+/** 更新順：最終更新の日付ごとに区切る（0時で日付が変わる） */
+function recentHTML(selectedId) {
+  const list = visiblePlayers('recent');
+  if (!list.length) return empty(state.players.length ? '該当するプレイヤーがいません' : 'プレイヤーがいません', filtersActive() ? '表示設定の絞り込みを確認してください' : '');
+  const groups = [];
+  for (const p of list) {
+    const day = p.updatedAt ? ymd(new Date(p.updatedAt)) : '';
+    const last = groups[groups.length - 1];
+    if (last && last.day === day) last.ps.push(p); else groups.push({ day, ps: [p] });
+  }
+  return groups
+    .map((g) => `<div class="day-sep"><span>${g.day ? dayLabel(g.day) : '更新日時なし'}</span><em>${g.ps.length}人</em></div>${g.ps.map((p) => compactItemHTML(p, selectedId)).join('')}`)
+    .join('');
 }
 
 function historyHTML(selectedId) {
@@ -125,6 +171,7 @@ export function listPaneHTML(ui) {
 
   let body;
   if (ui.tab === 'history') body = historyHTML(ui.selectedId);
+  else if (ui.tab === 'recent') body = recentHTML(ui.selectedId);
   else {
     const list = visiblePlayers(ui.tab);
     if (list.length) body = list.map((p) => playerItemHTML(p, ui.selectedId)).join('');
