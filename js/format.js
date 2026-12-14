@@ -32,20 +32,22 @@ export function groupByRatio(entries, ratioFn, { withCC = false } = {}) {
 }
 
 /**
- * RFIの簡易表示用グループ：リンプは「L」（SB以外）と「sbL」（SB）に分けて先頭に置き、
- * それ以外はオープン額の倍率ごと（小さい順）
+ * RFIの簡易表示用グループ：リンプは「L」（SB以外）と「s L」（SB）に分けて先頭に置き、
+ * それ以外はオープン額の倍率ごと（小さい順）。SBのオープンは「s」を付けて最後にまとめる
  */
 export function groupRFI(entries) {
-  const limpGroup = (label, list) => {
+  const limpGroup = (label, list, mark) => {
     if (!list.length) return [];
-    const g = { label, value: 0, cc: 0, hands: [], items: [] };
+    const g = { label, mark, value: 0, cc: 0, hands: [], items: [] };
     list.forEach((e) => { if (e.cards?.length) g.hands.push(e.cards); if (e.cards?.length || rfiFaced(e)) g.items.push(e); });
     return [g];
   };
   return [
     ...limpGroup('L', entries.filter((e) => e.limp && e.position !== 'SB')),
-    ...limpGroup('sbL', entries.filter((e) => e.limp && e.position === 'SB')),
-    ...groupByRatio(entries.filter((e) => !e.limp), rfiRatio),
+    ...limpGroup('L', entries.filter((e) => e.limp && e.position === 'SB'), 's'),
+    ...groupByRatio(entries.filter((e) => !e.limp && e.position !== 'SB'), rfiRatio),
+    // SBのオープンは「s」マーク付き（数字の左に別の列で表示）で、SB以外のオープンより後ろに置く（SB同士は倍率の小さい順）
+    ...groupByRatio(entries.filter((e) => !e.limp && e.position === 'SB'), rfiRatio).map((g) => ({ ...g, mark: 's' })),
   ];
 }
 
@@ -61,8 +63,11 @@ export function splitByRate(entries) {
     if (!map.has(key)) map.set(key, { key, label: rateLabel(r), rate: r, entries: [] });
     map.get(key).entries.push(e);
   }
-  return [...map.values()].sort((a, b) => a.rate.bb - b.rate.bb || a.rate.sb - b.rate.sb || a.rate.ante - b.rate.ante);
+  return [...map.values()].sort((a, b) => compareRate(a.rate, b.rate));
 }
+
+/** レートの並び順：BB → SB → アンティ の小さい順 */
+export const compareRate = (a, b) => (Number(a.bb) || 0) - (Number(b.bb) || 0) || (Number(a.sb) || 0) - (Number(b.sb) || 0) || (Number(a.ante) || 0) - (Number(b.ante) || 0);
 
 /** RFIで3betなどを受けた記録があるか */
 export const rfiFaced = (e) => !!(e.vsPos || e.vsAct || e.vsJam || e.vsAmount || e.myAct);

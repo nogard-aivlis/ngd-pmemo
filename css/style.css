@@ -562,3 +562,17 @@ label.sys-row:active { background: var(--surface2); }
 /* バックアップのお知らせ（赤い点） */
 .ic.has-alert::before { content: ""; position: absolute; top: 7px; right: 7px; width: 9px; height: 9px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 2px var(--bg); z-index: 1; }
 .alert-dot { display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: 50%; background: var(--danger); vertical-align: 2px; }
+/* RFIのSBオープン「s」マーク（数字の左の列） */
+.ratio-mark { flex: none; width: 9px; font-style: normal; font-size: 11px; font-weight: 700; color: var(--muted); }
+/* 金額の数字ボタン（電卓の並び） */
+.numpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
+.np-key { height: 54px; border-radius: 12px; background: var(--surface2); border: 1px solid var(--line); color: var(--text); font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; display: grid; place-items: center; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.np-key:active { background: var(--line); }
+.np-bs { color: var(--muted); }
+.amount-wrap input.is-target { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(79, 179, 169, .2); }
+/* 名前横の追加ショートカット（RFI・cc） */
+.quick-add { flex: none; height: 25px; padding: 0 7px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface2); color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .02em; }
+.quick-add:active { transform: scale(.94); background: var(--line); }
+/* 押し間違えないように間をあける（HHはカードの影が右に3pxはみ出すぶん多めに） */
+.pl-name-wrap .quick-add { margin-left: 7px; }
+.pl-name-wrap .hh-btn + .quick-add { margin-left: 10px; }

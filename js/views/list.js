@@ -46,8 +46,9 @@ const rfiItemHTML = (e) => rfiFaced(e)
   ? `<span class="vs-chip">${e.cards.length ? comboHandHTML(e.cards) : ''}<span class="vs-txt">${esc(rfiVsLabel(e, false))}</span></span>`
   : comboHandHTML(e.cards);
 
-const groupsHTML = (groups, rfiStyle = false) => groups
-  .map((g) => `<div class="grp"><b class="ratio">${esc(g.label)}</b>${(rfiStyle ? (g.items || []).map(rfiItemHTML) : g.hands.map((h) => comboHandHTML(h))).join('<span class="comma">,</span>')}</div>`)
+// markCol=true：数字の左に「s」マークの列を作り、数字の頭をそろえる
+const groupsHTML = (groups, rfiStyle = false, markCol = false) => groups
+  .map((g) => `<div class="grp">${markCol ? `<i class="ratio-mark">${esc(g.mark || '')}</i>` : ''}<b class="ratio">${esc(g.label)}</b>${(rfiStyle ? (g.items || []).map(rfiItemHTML) : g.hands.map((h) => comboHandHTML(h))).join('<span class="comma">,</span>')}</div>`)
   .join('');
 
 function statLine(key, groups, rfiStyle = false) {
@@ -59,7 +60,9 @@ function statLine(key, groups, rfiStyle = false) {
 function rfiStatLine(rfi) {
   if (!rfi.length) return '';
   const byRate = splitByRate(rfi);
-  const body = byRate.map((rg) => `${byRate.length > 1 ? `<div class="rate-sub">${esc(rg.label)}</div>` : ''}${groupsHTML(groupRFI(rg.entries), true)}`).join('');
+  const groups = byRate.map((rg) => ({ rg, gs: groupRFI(rg.entries) }));
+  const markCol = groups.some(({ gs }) => gs.some((g) => g.mark)); // SBのオープンがあるときだけ「s」の列を作る
+  const body = groups.map(({ rg, gs }) => `${byRate.length > 1 ? `<div class="rate-sub">${esc(rg.label)}</div>` : ''}${groupsHTML(gs, true, markCol)}`).join('');
   return `<div class="stat"><span class="stat-k">RFI</span><div class="stat-v">${body}</div></div>`;
 }
 
@@ -84,6 +87,8 @@ export function playerItemHTML(p, selectedId) {
       <div class="pl-name-wrap">
         <span class="pl-name">${esc(p.name)}</span>
         <button class="hh-btn" data-act="hh" aria-label="HH自動入力"><span>HH</span></button>
+        <button class="quick-add" data-act="add-sec" data-kind="rfi" aria-label="RFIを追加">RFI</button>
+        <button class="quick-add" data-act="add-sec" data-kind="coldcall" aria-label="ccを追加">cc</button>
       </div>
       <div class="pl-acts">
         ${p.threebet.length ? `<button class="tb-view ${p.tbView === 'amount' ? 'is-amount' : ''}" data-act="tbview" aria-label="3betの表示切り替え"><small>3bet</small>${p.tbView === 'amount' ? '額' : 'x'}</button>` : ''}

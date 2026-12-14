@@ -1,6 +1,6 @@
 // オフライン対応：アプリのファイルを端末に保存しておく
 // 更新時は VERSION を変える（変えなくても、次回起動時に裏で最新に入れ替わる）
-const VERSION = 'v31'; // js/version.js の APP_VERSION と同じにする
+const VERSION = 'v32'; // js/version.js の APP_VERSION と同じにする
 const CACHE = `ngd-pmemo-${VERSION}`;
 const FILES = [
   './',
@@ -21,6 +21,7 @@ const FILES = [
   'js/views/playerPick.js',
   'js/backup.js',
   'js/backupAlert.js',
+  'js/numpad.js',
   'js/views/list.js',
   'js/views/filter.js',
   'js/views/editor.js',

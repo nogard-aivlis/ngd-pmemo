@@ -1,6 +1,6 @@
 // システム画面
 import { state, commit, businessDay } from '../store.js';
-import { esc, rateLabel } from '../format.js';
+import { esc, rateLabel, compareRate } from '../format.js';
 import { icon } from '../icons.js';
 import { openSheet, confirmDialog, promptDialog, toast } from '../ui.js';
 import { openRateForm } from './hhEditor.js';
@@ -160,7 +160,7 @@ function openRates(refreshParent) {
   page('レートの編集', () => `
     <p class="hint sys-note">「SB-BB/BBante」の組み合わせです。タップした行がデフォルトになり、HH編集画面で最初に選ばれます。</p>
     <div class="sys-group">
-      ${state.rates.map((r) => `
+      ${[...state.rates].sort(compareRate).map((r) => `
         <div class="sys-row sys-item">
           <button class="sys-name" data-act="default" data-id="${r.id}">
             <span class="radio ${r.id === state.defaultRateId ? 'on' : ''}"></span>
@@ -189,7 +189,7 @@ function openRates(refreshParent) {
         });
         if (!ok) return;
         state.rates = state.rates.filter((x) => x.id !== id);
-        if (state.defaultRateId === id) state.defaultRateId = state.rates[0].id;
+        if (state.defaultRateId === id) state.defaultRateId = [...state.rates].sort(compareRate)[0].id; // 一番上のレートをデフォルトに
         break;
       }
     }

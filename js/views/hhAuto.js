@@ -9,6 +9,7 @@ import { openRateForm } from './hhEditor.js';
 import { hasSame } from '../dedup.js';
 import { orderInfo, seatList, preflopPot, runHand, actionString } from '../hhEngine.js';
 import { RANKS, SUITS, cardHTML, sortBoard, sortCards } from '../cards.js';
+import { numpadHTML, numpadPress } from '../numpad.js';
 
 const sameRate = (a, b) => a && b && +a.sb === +b.sb && +a.bb === +b.bb && +a.ante === +b.ante;
 const defaultRate = () => {
@@ -118,12 +119,13 @@ export function openHHAuto({ playerId } = {}) {
             </div>
           </div>
           <label class="field field-inline"><span class="field-label">オープン額<small>（プリフロップで各プレイヤーが入れた額）</small></span>
-            <span class="amount-wrap"><input type="text" inputmode="decimal" data-f="open" value="${esc(d.open)}" placeholder="0" autocomplete="off"></span>
+            <span class="amount-wrap"><input type="text" inputmode="none" class="${numTarget === 'open' ? 'is-target' : ''}" data-f="open" value="${esc(d.open)}" placeholder="0" autocomplete="off"></span>
           </label>
           <label class="field field-inline"><span class="field-label">デッドマネー<small>（空欄は0）</small></span>
-            <span class="amount-wrap"><input type="text" inputmode="decimal" data-f="dead" value="${esc(d.dead)}" placeholder="0" autocomplete="off"></span>
+            <span class="amount-wrap"><input type="text" inputmode="none" class="${numTarget === 'dead' ? 'is-target' : ''}" data-f="dead" value="${esc(d.dead)}" placeholder="0" autocomplete="off"></span>
           </label>
-          <div class="auto-pot">フロップのポット <b id="auto-pot">${num(d.open) > 0 ? pot : '-'}</b></div>`;
+          <div class="auto-pot">フロップのポット <b id="auto-pot">${num(d.open) > 0 ? pot : '-'}</b></div>
+          ${numpadHTML()}`;
       },
       ok: () => num(d.open) > 0,
       next: () => 'board0',
@@ -191,13 +193,14 @@ export function openHHAuto({ playerId } = {}) {
       controls = `
         <div class="act-amount">
           <label class="field field-inline"><span class="field-label">${label}${ui.mode === 'r' ? `<small>（最低 ${o.minRaise}。AI なら ${o.currentBet} より大きければOK）</small>` : ''}</span>
-            <span class="amount-wrap"><input type="text" inputmode="decimal" id="act-amt" value="${esc(ui.amt)}" placeholder="0" autocomplete="off">
+            <span class="amount-wrap"><input type="text" inputmode="none" class="is-target" id="act-amt" value="${esc(ui.amt)}" placeholder="0" autocomplete="off">
             <em class="ratio-preview" id="act-pct">${pctPreview()}</em></span>
           </label>
           <div class="act-amount-row">
             <button class="check ai-check ${ui.ai ? 'on' : ''}" data-act="ai" role="checkbox" aria-checked="${ui.ai}"><span class="pick-box">${icon.check}</span>AI</button>
             <button class="btn act-cancel" data-act="mode-cancel">やめる</button>
           </div>
+          ${numpadHTML()}
         </div>`;
     } else if (o.facing) {
       controls = `
@@ -256,6 +259,7 @@ export function openHHAuto({ playerId } = {}) {
   });
   // 最終画面の記号ボタン：アクション欄・備考欄のうち、選択中の欄に入力する
   let activeField = 'action';
+  let numTarget = 'open'; // レート画面で数字ボタンが入る欄（open / dead）
   let kbd = false; // システムのキーボードを出すか（普段は出さない）
   const tokenRow = (title, tokens, extra) => `
     <div class="tok-group"><div class="tok-title">${title}</div>
@@ -427,10 +431,21 @@ export function openHHAuto({ playerId } = {}) {
         refreshNext();
       });
 
-      body.addEventListener('mousedown', (e) => { if (e.target.closest('[data-tok]')) e.preventDefault(); });
+      body.addEventListener('mousedown', (e) => { if (e.target.closest('[data-tok], [data-np]')) e.preventDefault(); });
       body.addEventListener('focusin', (e) => {
+        const f = e.target.dataset?.f;
+        if ((f === 'open' || f === 'dead') && f !== numTarget) {
+          numTarget = f;
+          body.querySelectorAll('input[data-f="open"], input[data-f="dead"]').forEach((x) => x.classList.toggle('is-target', x.dataset.f === f));
+        }
         const tf = e.target.dataset?.tf;
         if (tf && tf !== activeField) { activeField = tf; refreshTokens(body); }
+      });
+      // 数字ボタン：bet・raise額、またはレート画面のオープン額・デッドマネー
+      body.addEventListener('click', (e) => {
+        const np = e.target.closest('[data-np]');
+        if (!np) return;
+        numpadPress(body.querySelector('#act-amt') || body.querySelector(`input[data-f="${numTarget}"]`), np.dataset.np);
       });
       body.addEventListener('click', (e) => {
         const tk = e.target.closest('[data-tok]');
@@ -458,7 +473,7 @@ export function openHHAuto({ playerId } = {}) {
       });
 
       el.addEventListener('click', async (e) => {
-        if (e.target.closest('[data-tok]')) return;
+        if (e.target.closest('[data-tok], [data-np]')) return;
         const b = e.target.closest('[data-act]');
         if (!b || b.disabled) return;
         const v = b.dataset.v;
