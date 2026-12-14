@@ -95,7 +95,7 @@ export function migrate(raw) {
   const s = { ...d, ...raw, settings: { ...d.settings, ...(raw?.settings || {}) } };
   s.players = (s.players || []).map((p) => ({
     affiliationIds: [], tagIds: [], traits: ['', '', ''], appearance: '', memo: '',
-    seatedDay: null, rfi: [], coldcall: [], threebet: [], hh: [], createdAt: null, updatedAt: null,
+    seatedDay: null, rfi: [], coldcall: [], threebet: [], hh: [], ranges: {}, createdAt: null, updatedAt: null,
     ...p,
   }));
   s.players.forEach((p) => p.threebet.forEach((e) => { if (e.cc == null) e.cc = 0; }));

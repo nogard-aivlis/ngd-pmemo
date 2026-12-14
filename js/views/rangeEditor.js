@@ -1,0 +1,256 @@
+// レンジ表の画面（プレイヤーごと・場面ごと）
+// ペンを選んでマスをタップ／なぞって塗る。変更はすぐ保存（ひとつ戻すで取り消せる）
+import { findPlayer } from '../store.js';
+import { esc } from '../format.js';
+import { icon } from '../icons.js';
+import { openSheet, confirmDialog } from '../ui.js';
+import { rangeMarks, markLegend, symbolSVG } from '../rangeData.js';
+import { ACTS, SCENES, sceneOf, rangeKey, handName, getCells, saveCells, actionPercents, ACT_BITS, CELLS, combos, topCells } from '../range.js';
+
+const ACT_CLASS = ['a-r', 'a-c', 'a-f']; // レイズ系・コール系・フォールド
+const ACT_COLOR = ['var(--act-r)', 'var(--act-c)', 'var(--act-f)'];
+const HISTORY_MAX = 50;
+
+/** マスの背景：アクションが複数なら左から順に縦に塗り分け */
+export function cellBackground(v) {
+  const acts = ACT_BITS.map((b, k) => (v & b ? k : -1)).filter((k) => k >= 0);
+  if (!acts.length) return '';
+  if (acts.length === 1) return ACT_COLOR[acts[0]];
+  const w = 100 / acts.length;
+  return `linear-gradient(90deg, ${acts.map((k, j) => `${ACT_COLOR[k]} ${j * w}% ${(j + 1) * w}%`).join(', ')})`;
+}
+
+export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null }) {
+  const p = findPlayer(playerId);
+  if (!p || !sceneOf(scene)) return;
+  let sc = sceneOf(scene);
+  let ps = sc.pos.some((x) => x.id === pos) ? pos : sc.pos[0].id;
+  let pen = 0; // 0..2 = アクション、3 = 消す
+  let cells = getCells(p, rangeKey(sc.id, ps)).split('');
+  let history = [];
+  // 記録データの重ね表示
+  let marks = [], legend = [], markFilter = 'all';
+  const loadMarks = () => { marks = rangeMarks(p, sc.id, ps); legend = markLegend(marks); markFilter = 'all'; };
+  loadMarks();
+  const symOf = (label) => symbolSVG(legend.find((l) => l.label === label)?.sym || '');
+  const shownMarks = () => (markFilter === 'all' ? marks : marks.filter((m) => m.label === markFilter));
+  const cellMarksHTML = (i, list) => {
+    const seen = new Map();
+    for (const m of list) if (m.cell === i) seen.set(`${m.label}|${m.act}`, m);
+    if (!seen.size) return '';
+    const order = (m) => legend.findIndex((l) => l.label === m.label) * 3 + m.act;
+    const ms = [...seen.values()].sort((a, b) => order(a) - order(b));
+    return `<span class="rg-mks">${ms.slice(0, 3).map((m) => `<i class="mk mk-${m.act}">${symOf(m.label)}</i>`).join('')}${ms.length > 3 ? '<i class="mk">+</i>' : ''}</span>`;
+  };
+  const legendHTML = () => (marks.length ? `<div class="rg-legend">
+      <button class="rg-lg ${markFilter === 'all' ? 'on' : ''}" data-act="mf" data-v="all">全て</button>
+      ${legend.map((l) => `<button class="rg-lg ${markFilter === l.label ? 'on' : ''}" data-act="mf" data-v="${esc(l.label)}"><b>${symbolSVG(l.sym)}</b>${esc(l.label)}</button>`).join('')}
+    </div>` : '');
+  const md = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
+  const detailHTML = (i) => {
+    const v = Number(cells[i]);
+    const acts = ACT_BITS.map((b, k) => (v & b ? ACTS[k] : null)).filter(Boolean);
+    const list = marks.filter((m) => m.cell === i);
+    const groups = new Map();
+    for (const m of list) {
+      const k = `${m.label}|${m.act}|${m.src}`;
+      if (!groups.has(k)) groups.set(k, { ...m, n: 0, dates: [] });
+      const g = groups.get(k); g.n++; if (m.at) g.dates.push(m.at);
+    }
+    const rows = [...groups.values()].map((g) => `<li><i class="mk mk-${g.act}">${symOf(g.label)}</i><span>${esc(g.label)}</span><span class="rg-d-act ${ACT_CLASS[g.act]}">${ACTS[g.act]}</span><span>×${g.n}</span><small>${esc(g.src)}${g.dates.length ? `・${g.dates.sort((a, b) => a - b).map(md).join(', ')}` : ''}</small></li>`).join('');
+    return `<div class="rg-d-head"><b>${handName(i)}</b><span>レンジ：${acts.length ? acts.join('・') : '未設定'}</span><button class="ic ic-sm" data-act="detail-close" aria-label="閉じる">${icon.close}</button></div>
+      ${rows ? `<ul class="rg-d-list">${rows}</ul>` : '<p class="rg-d-none">このハンドの記録はありません</p>'}`;
+  };
+
+  // %スライダー：選んでいるペンのアクションを、強い順の上位（foldは下位）から塗る
+  const penPercent = () => {
+    if (pen > 2) return 0;
+    let c = 0;
+    cells.forEach((v, i) => { if (Number(v) & ACT_BITS[pen]) c += combos(i); });
+    return Math.round(((c / 1326) * 100) / 5) * 5;
+  };
+  const sliderHTML = () => {
+    const off = pen > 2;
+    const v = penPercent();
+    return `<div class="rg-slider ${off ? 'is-off' : ''}">
+      <span class="rg-sl-label">${off ? '%で塗る' : `${pen === 2 ? '下位' : '上位'}<b id="rg-sl-v">${v}%</b>`}</span>
+      <input type="range" id="rg-sl" min="0" max="100" step="5" value="${v}" ${off ? 'disabled' : ''} aria-label="レンジを%で塗る">
+    </div>`;
+  };
+
+  const percentsHTML = () => {
+    const pc = actionPercents(cells);
+    return ACTS.map((a, k) => `<span class="rg-pc ${ACT_CLASS[k]}"><i></i>${esc(a)} <b>${pc[k].toFixed(1)}%</b></span>`).join('');
+  };
+
+  openSheet({
+    kind: 'page',
+    onClose: () => onClose?.(),
+    render(el, close) {
+      const draw = () => {
+        el.innerHTML = `
+          <header class="page-bar">
+            <button class="ic" data-act="close" aria-label="閉じる">${icon.close}</button>
+            <h1>レンジ表<small class="page-sub">${esc(p.name)}</small></h1>
+          </header>
+          <div class="page-body scroll">
+            <div class="rg-wrap">
+              <div class="rg-scenes">${SCENES.map((s) => `<button class="rg-scene ${s.id === sc.id ? 'on' : ''}" data-act="scene" data-v="${s.id}">${esc(s.label)}</button>`).join('')}</div>
+              <div class="rg-tabs">${sc.pos.map((x) => `<button class="rg-tab ${x.id === ps ? 'on' : ''}" data-act="pos" data-v="${x.id}">${esc(x.label)}</button>`).join('')}</div>
+              <div class="rg-pcs" id="rg-pcs">${percentsHTML()}</div>
+              ${legendHTML()}
+              <div class="rg-grid" id="rg-grid">
+                ${(() => { const list = shownMarks(); return cells.map((v, i) => `<div class="rg-cell ${v !== '0' ? 'is-set' : ''}" data-i="${i}" style="background:${cellBackground(Number(v))}"><span>${handName(i)}</span>${cellMarksHTML(i, list)}</div>`).join(''); })()}
+              </div>
+              <div class="rg-detail" id="rg-detail" hidden></div>
+              <div class="rg-pens">
+                ${ACTS.map((a, k) => `<button class="rg-pen ${ACT_CLASS[k]} ${pen === k ? 'on' : ''}" data-act="pen" data-v="${k}"><i></i>${esc(a)}</button>`).join('')}
+                <button class="rg-pen rg-erase ${pen === 3 ? 'on' : ''}" data-act="pen" data-v="3">消す</button>
+              </div>
+              ${sliderHTML()}
+              <div class="rg-tools">
+                <button class="btn" data-act="clear" ${cells.some((v) => v !== '0') ? '' : 'disabled'}>全部消す</button>
+                <button class="btn" data-act="undo" ${history.length ? '' : 'disabled'}>↶ ひとつ戻す</button>
+              </div>
+              <p class="hint rg-hint">ペンを選んで、マスをタップするか、なぞって塗ります。マスを長押しすると、そのハンドの記録が見られます。スライダーでは、選んだアクションを強い順の上位から5%ずつ塗れます（foldは弱い順の下位から）。同じアクションのマスをもう一度なぞると外れます。1つのマスに複数のアクションを入れると、左から ${ACTS.map(esc).join('・')} の順に塗り分けます。</p>
+            </div>
+          </div>`;
+        bindGrid();
+      };
+
+      let slBase = null; // スライダーを動かし始めたときの状態
+      const key = () => rangeKey(sc.id, ps);
+      const save = () => saveCells(p, key(), cells.join(''));
+      const pushHistory = (snap) => { history.push(snap); if (history.length > HISTORY_MAX) history.shift(); };
+      const refreshInfo = () => {
+        el.querySelector('#rg-pcs').innerHTML = percentsHTML();
+        el.querySelector('[data-act="undo"]').disabled = !history.length;
+        el.querySelector('[data-act="clear"]').disabled = !cells.some((v) => v !== '0');
+        const sl = el.querySelector('#rg-sl');
+        if (sl && pen <= 2 && !slBase) { const v = penPercent(); sl.value = v; el.querySelector('#rg-sl-v').textContent = `${v}%`; }
+      };
+      const paintCell = (i) => {
+        const c = el.querySelector(`.rg-cell[data-i="${i}"]`);
+        c.style.background = cellBackground(Number(cells[i]));
+        c.classList.toggle('is-set', cells[i] !== '0');
+      };
+
+      // タップ：塗る／なぞる：通ったマスを塗る（最初のマスで「入れる／外す」を決める）／長押し：そのマスの記録を見る
+      function bindGrid() {
+        const grid = el.querySelector('#rg-grid');
+        const detail = el.querySelector('#rg-detail');
+        let stroke = null;
+        const cellAt = (x, y) => {
+          const t = document.elementFromPoint(x, y)?.closest('.rg-cell');
+          return t && grid.contains(t) ? Number(t.dataset.i) : -1;
+        };
+        const apply = (i) => {
+          if (i < 0 || stroke.seen.has(i)) return;
+          stroke.seen.add(i);
+          const v = Number(cells[i]);
+          let nv = v;
+          if (pen === 3) nv = 0;
+          else if (stroke.mode === 'add') nv = v | ACT_BITS[pen];
+          else nv = v & ~ACT_BITS[pen];
+          if (nv !== v) { cells[i] = String(nv); stroke.changed = true; paintCell(i); }
+        };
+        const begin = () => { stroke.painting = true; clearTimeout(stroke.timer); apply(stroke.first); };
+        const showDetail = (i) => {
+          detail.innerHTML = detailHTML(i);
+          detail.hidden = false;
+          el.querySelectorAll('.rg-cell.is-peek').forEach((c) => c.classList.remove('is-peek'));
+          el.querySelector(`.rg-cell[data-i="${i}"]`).classList.add('is-peek');
+        };
+        grid.addEventListener('contextmenu', (e) => e.preventDefault());
+        grid.addEventListener('pointerdown', (e) => {
+          const i = cellAt(e.clientX, e.clientY);
+          if (i < 0) return;
+          e.preventDefault();
+          grid.setPointerCapture?.(e.pointerId);
+          const v = Number(cells[i]);
+          stroke = { first: i, seen: new Set(), changed: false, painting: false, snap: cells.join(''), mode: pen !== 3 && v & ACT_BITS[pen] ? 'remove' : 'add' };
+          stroke.timer = setTimeout(() => { if (stroke && !stroke.painting) { showDetail(i); stroke = null; } }, 450);
+        });
+        grid.addEventListener('pointermove', (e) => {
+          if (!stroke) return;
+          const i = cellAt(e.clientX, e.clientY);
+          if (!stroke.painting) { if (i === stroke.first || i < 0) return; begin(); }
+          apply(i);
+        });
+        const end = (cancel) => {
+          if (!stroke) return;
+          clearTimeout(stroke.timer);
+          if (!stroke.painting && !cancel) begin(); // タップ
+          if (stroke.changed) { pushHistory(stroke.snap); save(); refreshInfo(); }
+          stroke = null;
+        };
+        grid.addEventListener('pointerup', () => end(false));
+        grid.addEventListener('pointercancel', () => end(true));
+      }
+
+      el.addEventListener('input', (e) => {
+        if (e.target.id !== 'rg-sl' || pen > 2) return;
+        if (!slBase) slBase = cells.slice();
+        const pct = Number(e.target.value);
+        const bit = ACT_BITS[pen];
+        const sel = topCells(pct, pen === 2);
+        cells = slBase.map((v, i) => {
+          const n = Number(v);
+          if (sel.has(i)) return String(n & bit ? n : bit); // 範囲内：すでにそのアクションがあるマスはそのまま、ないマスはそのアクションだけに
+          return String(n & ~bit); // 範囲外：そのアクションを外す
+        });
+        for (let i = 0; i < CELLS; i++) paintCell(i);
+        el.querySelector('#rg-sl-v').textContent = `${pct}%`;
+        el.querySelector('#rg-pcs').innerHTML = percentsHTML();
+      });
+      el.addEventListener('change', (e) => {
+        if (e.target.id !== 'rg-sl' || !slBase) return;
+        const snap = slBase.join('');
+        slBase = null;
+        if (snap !== cells.join('')) { pushHistory(snap); save(); }
+        refreshInfo();
+      });
+
+      el.addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-act]');
+        if (!b || b.disabled) return;
+        const v = b.dataset.v;
+        switch (b.dataset.act) {
+          case 'close': close(); return;
+          case 'scene':
+            if (v === sc.id) return;
+            sc = sceneOf(v); ps = sc.pos[0].id;
+            cells = getCells(p, key()).split(''); history = []; loadMarks();
+            break;
+          case 'pos':
+            if (v === ps) return;
+            ps = v; cells = getCells(p, key()).split(''); history = []; loadMarks();
+            break;
+          case 'pen': pen = Number(v); break;
+          case 'mf': markFilter = v; break;
+          case 'detail-close': {
+            const d = el.querySelector('#rg-detail'); d.hidden = true; d.innerHTML = '';
+            el.querySelectorAll('.rg-cell.is-peek').forEach((c) => c.classList.remove('is-peek'));
+            return;
+          }
+          case 'undo':
+            cells = history.pop().split('');
+            save();
+            break;
+          case 'clear': {
+            const ok = await confirmDialog({ title: `${sc.label} ${sc.pos.find((x) => x.id === ps).label} のレンジを全部消しますか？`, message: '「ひとつ戻す」で元に戻せます。', okText: '全部消す', danger: true });
+            if (!ok) return;
+            pushHistory(cells.join(''));
+            cells = Array(CELLS).fill('0');
+            save();
+            break;
+          }
+          default: return;
+        }
+        draw();
+      });
+
+      draw();
+    },
+  });
+}

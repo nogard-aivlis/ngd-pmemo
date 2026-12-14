@@ -51,9 +51,14 @@ const groupsHTML = (groups, rfiStyle = false, markCol = false) => groups
   .map((g) => `<div class="grp">${markCol ? `<i class="ratio-mark">${esc(g.mark || '')}</i>` : ''}<b class="ratio">${esc(g.label)}</b>${(rfiStyle ? (g.items || []).map(rfiItemHTML) : g.hands.map((h) => comboHandHTML(h))).join('<span class="comma">,</span>')}</div>`)
   .join('');
 
-function statLine(key, groups, rfiStyle = false) {
+// 見出し（RFI・BBcc など）を押すと、その場面のレンジ表を開く
+const statKey = (key, range) => (range
+  ? `<button class="stat-k stat-k-link" data-act="range" data-scene="${range.scene}"${range.pos ? ` data-pos="${range.pos}"` : ''}${range.noBlinds ? ' data-noblinds="1"' : ''} aria-label="${key}のレンジ表">${key}</button>`
+  : `<span class="stat-k">${key}</span>`);
+
+function statLine(key, groups, rfiStyle = false, range = null) {
   if (!groups.length) return '';
-  return `<div class="stat"><span class="stat-k">${key}</span><div class="stat-v">${groupsHTML(groups, rfiStyle)}</div></div>`;
+  return `<div class="stat">${statKey(key, range)}<div class="stat-v">${groupsHTML(groups, rfiStyle)}</div></div>`;
 }
 
 /** RFI：レートごとに分けて表示（レートが2種類以上あるときは、レート名の見出しを付ける） */
@@ -63,7 +68,7 @@ function rfiStatLine(rfi) {
   const groups = byRate.map((rg) => ({ rg, gs: groupRFI(rg.entries) }));
   const markCol = groups.some(({ gs }) => gs.some((g) => g.mark)); // SBのオープンがあるときだけ「s」の列を作る
   const body = groups.map(({ rg, gs }) => `${byRate.length > 1 ? `<div class="rate-sub">${esc(rg.label)}</div>` : ''}${groupsHTML(gs, true, markCol)}`).join('');
-  return `<div class="stat"><span class="stat-k">RFI</span><div class="stat-v">${body}</div></div>`;
+  return `<div class="stat">${statKey('RFI', { scene: 'rfi' })}<div class="stat-v">${body}</div></div>`;
 }
 
 export function playerItemHTML(p, selectedId) {
@@ -99,14 +104,15 @@ export function playerItemHTML(p, selectedId) {
     </div>
     ${affs || tags ? `<div class="chips">${affs}${tags}</div>` : ''}
     ${rfiStatLine(p.rfi)}
-    ${statLine('BBcc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position === 'BB'), rfiRatio))}
-    ${statLine('SBcc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position === 'SB'), rfiRatio))}
-    ${statLine('cc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position !== 'BB' && e.position !== 'SB'), rfiRatio))}
-    ${statLine('3cc', groupByRatio(p.coldcall.filter((e) => e.three), rfiRatio))}
-    ${statLine('3bet', groupByRatio(p.threebet, p.tbView === 'amount' ? (e) => Number(e.amount) : tbRatio, { withCC: true }))}
+    ${statLine('BBcc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position === 'BB'), rfiRatio), false, { scene: 'cc', pos: 'BB' })}
+    ${statLine('SBcc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position === 'SB'), rfiRatio), false, { scene: 'cc', pos: 'SB' })}
+    ${statLine('cc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position !== 'BB' && e.position !== 'SB'), rfiRatio), false, { scene: 'cc', noBlinds: true })}
+    ${statLine('3cc', groupByRatio(p.coldcall.filter((e) => e.three), rfiRatio), false, { scene: '3cc' })}
+    ${statLine('3bet', groupByRatio(p.threebet, p.tbView === 'amount' ? (e) => Number(e.amount) : tbRatio, { withCC: true }), false, { scene: '3bet' })}
     ${traits.length ? `<ul class="traits">${traits.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
     ${memo1 ? `<div class="memo1">${icon.memo}<span>${esc(memo1)}</span></div>` : ''}
     ${marks ? `<span class="pl-marks">${marks}</span>` : ''}
+    <button class="pl-range" data-act="ranges" aria-label="レンジ表の一覧">${icon.range}</button>
   </article>`;
 }
 

@@ -19,11 +19,11 @@ const sortTB = (arr) => [...arr].sort((a, b) => r1(tbRatio(a)) - r1(tbRatio(b)) 
 const sitIdx = (h) => { const i = SITUATIONS.indexOf(h.situation); return i < 0 ? 99 : i; };
 const sortHH = (arr) => [...arr].sort((a, b) => sitIdx(a) - sitIdx(b) || newer(a, b));
 
-function section({ key, title, body, addKind = null, three = false, textField = null, hhButtons = false }) {
+function section({ key, title, body, addKind = null, three = false, textField = null, hhButtons = false, range = null }) {
   return `
     <section class="dt-sec" data-sec="${key}">
       <header class="dt-sec-head">
-        <h2>${title}</h2>
+        <h2>${title}${range ? `<button class="dt-range" data-act="range" data-scene="${range}" aria-label="${title}のレンジ表">${icon.range}</button>` : ''}</h2>
         ${textField ? `<button class="link dt-add" data-act="add-text" data-field="${textField}" aria-label="追加">${icon.plus}<span>追加</span></button>` : ''}
         ${hhButtons ? `<span class="dt-hh-btns"><button class="dt-btn dt-btn-auto" data-act="hh-auto">AUTO</button><button class="dt-btn" data-act="add-sec" data-kind="hh">手動</button></span>` : ''}
         ${addKind ? `<button class="link dt-add" data-act="add-sec" data-kind="${addKind}"${three ? ' data-three="1"' : ''} aria-label="追加">${icon.plus}<span>追加</span></button>` : ''}
@@ -122,10 +122,10 @@ export function detailHTML(p) {
           ${traits.length ? `<ul class="traits">${traits.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
         </div>
         ${section({ key: 'app', title: '外見', body: textBody(p.appearance, '未入力'), textField: 'appearance' })}
-        ${section({ key: 'rfi', title: 'RFI', body: rfiRows(p), addKind: 'rfi' })}
-        ${section({ key: 'cc', title: 'cc', body: ccRows(p, false), addKind: 'coldcall' })}
-        ${section({ key: 'cc3', title: '3cc', body: ccRows(p, true), addKind: 'coldcall', three: true })}
-        ${section({ key: 'tb', title: '3bet', body: tbRows(p), addKind: 'threebet' })}
+        ${section({ key: 'rfi', title: 'RFI', body: rfiRows(p), addKind: 'rfi', range: 'rfi' })}
+        ${section({ key: 'cc', title: 'cc', body: ccRows(p, false), addKind: 'coldcall', range: 'cc' })}
+        ${section({ key: 'cc3', title: '3cc', body: ccRows(p, true), addKind: 'coldcall', three: true, range: '3cc' })}
+        ${section({ key: 'tb', title: '3bet', body: tbRows(p), addKind: 'threebet', range: '3bet' })}
         ${section({ key: 'hh', title: 'HH', body: hhRows(p), hhButtons: true })}
         ${section({ key: 'memo', title: 'メモ', body: textBody(p.memo, '未入力'), textField: 'memo' })}
         <div class="dt-hint">RFI・cc・3cc・3bet・HH はタップで編集、長押しで削除</div>

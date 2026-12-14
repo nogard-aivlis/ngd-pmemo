@@ -10,6 +10,9 @@ import { openTextEditor } from './views/textEditor.js';
 import { openHHAuto } from './views/hhAuto.js';
 import { confirmDialog, toast, pushLayer, popLayer } from './ui.js';
 import { syncBackupNotice } from './backupAlert.js';
+import { openRange } from './views/rangeEditor.js';
+import { openRangeList } from './views/rangeList.js';
+import { defaultRangePos } from './rangeData.js';
 
 const ui = { tab: 'all', selectedId: null, detailOpen: false };
 const app = document.getElementById('app');
@@ -110,6 +113,11 @@ app.addEventListener('click', async (e) => {
     case 'add-text': if (p) openTextEditor({ playerId: id, field: b.dataset.field }); break;
     case 'add-sec': if (p) openHHEditor({ playerId: id, only: b.dataset.kind, three: b.dataset.three === '1' }); break;
     case 'system': openSystem(); break;
+    // レンジ表：見出し（RFI・cc など）→ その場面の表 ／ カード右下のアイコン → 一覧
+    case 'range':
+      if (p) openRange({ playerId: id, scene: b.dataset.scene, pos: b.dataset.pos || defaultRangePos(p, b.dataset.scene, { exclude: b.dataset.noblinds ? ['SB', 'BB'] : [] }) });
+      break;
+    case 'ranges': if (p) openRangeList({ playerId: id }); break;
   }
 });
 

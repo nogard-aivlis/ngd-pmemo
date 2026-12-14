@@ -1,0 +1,113 @@
+// レンジ表に重ねる「記録済みのハンド」を集める
+// 1件 = { cell, act: 0=レイズ系 / 1=コール系 / 2=フォールド, label: '2.5' | 'L' | 'Jam' | 'HH', at, src }
+import { fmtRatio, rfiRatio, tbRatio } from './format.js';
+import { cellOfCards, SCENES } from './range.js';
+
+const SCENE_POS = Object.fromEntries(SCENES.map((s) => [s.id, s.pos.map((x) => x.id)]));
+
+const BLINDS = ['SB', 'BB'];
+const isBlind = (p) => BLINDS.includes(p);
+
+/** オープンした人から見た、3betしてきた相手との位置関係 */
+export function openerSide(opener, threeBettor) {
+  if (!opener || !threeBettor) return null;
+  if (opener === 'SB' && threeBettor === 'BB') return 'bvb';
+  return isBlind(threeBettor) && !isBlind(opener) ? 'IP' : 'OOP';
+}
+/** 3betした人から見た、オープンした相手との位置関係 */
+export function threeBettorSide(threeBettor, opener) {
+  if (!threeBettor || !opener) return null;
+  if (threeBettor === 'BB' && opener === 'SB') return 'bvb';
+  return isBlind(threeBettor) ? 'OOP' : 'IP';
+}
+
+const size = (x) => { const s = fmtRatio(x); return s === '-' ? '?' : s; };
+
+/** そのプレイヤーの、場面・ポジションに当てはまる記録を集める */
+export function rangeMarks(p, scene, pos) {
+  const out = [];
+  const add = (e, act, label, src) => {
+    const cell = cellOfCards(e.cards);
+    if (cell >= 0) out.push({ cell, act, label, at: e.at || null, src });
+  };
+  if (scene === 'rfi') {
+    for (const e of p.rfi || []) if (e.position === pos) add(e, e.limp ? 1 : 0, e.limp ? 'L' : size(rfiRatio(e)), 'RFI');
+  }
+  if (scene === 'vs3') {
+    // RFIの記録で「3betされた後のアクション」があるもの。サイズは3bet額がオープンの何倍か
+    for (const e of p.rfi || []) {
+      if (e.limp || e.vsAct !== '3' || !['r', 'c', 'f'].includes(e.myAct)) continue;
+      if (openerSide(e.position, e.vsPos) !== pos) continue;
+      add(e, { r: 0, c: 1, f: 2 }[e.myAct], e.vsJam ? 'Jam' : size(Number(e.vsAmount) / Number(e.amount)), 'RFI');
+    }
+  }
+  if (scene === 'cc' || scene === '3cc') {
+    const three = scene === '3cc';
+    for (const e of p.coldcall || []) if (!!e.three === three && e.position === pos) add(e, 1, size(rfiRatio(e)), three ? '3cc' : 'cc');
+  }
+  if (scene === '3bet') {
+    for (const e of p.threebet || []) if (e.position === pos) add(e, 0, size(tbRatio(e)), '3bet');
+  }
+  // HH（オープン額は記録していないので、サイズの代わりに「HH」）
+  for (const h of p.hh || []) {
+    const hero = h.heroPos, vil = (h.villainPos || [])[0];
+    let ok = false, act = 0;
+    switch (scene) {
+      case 'rfi':
+        if (h.situation === 'SRP' && h.pfAction === 'o' && hero === pos) ok = true;
+        if (h.situation === 'L' && hero === pos && hero !== 'BB') { ok = true; act = 1; }
+        break;
+      case 'cc': if (h.situation === 'SRP' && h.pfAction === 'c' && hero === pos) { ok = true; act = 1; } break;
+      case '3bet': if (h.situation === '3BP' && h.pfAction === 'o' && threeBettorSide(hero, vil) === pos) ok = true; break;
+      case 'vs3': if (h.situation === '4BP+' && h.pfAction === 'o' && openerSide(hero, vil) === pos) ok = true; break;
+      case 'iso':
+        if (h.situation === 'iso' && h.pfAction === 'o') {
+          const bvb = [hero, ...(h.villainPos || [])].every(isBlind);
+          ok = (bvb ? 'bvb' : 'other') === pos;
+        }
+        break;
+      default: break;
+    }
+    if (ok) add(h, act, 'HH', `HH ${h.situation}`);
+  }
+  return out;
+}
+
+// サイズの記号：小さいサイズから順に5種類まで（それ以降は記号なしの小さな点）
+// 文字だと端末のフォントで大きさがばらつくので、図形で描く
+export const MARK_SYMBOLS = ['●', '◯', '▲', '△', '■'];
+const SVG = {
+  '●': '<circle cx="5" cy="5" r="4"/>',
+  '◯': '<circle cx="5" cy="5" r="3.3" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+  '▲': '<path d="M5 .8 9.4 9H.6Z"/>',
+  '△': '<path d="M5 2.4 8.1 8.1H1.9Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
+  '■': '<rect x="1.2" y="1.2" width="7.6" height="7.6" rx=".6"/>',
+  '': '<circle cx="5" cy="5" r="0.8"/>', // 6つ目以降：ごく小さな点
+};
+/** 記号の図形（色は親の文字色） */
+export const symbolSVG = (sym) => `<svg class="sym${SVG[sym] && sym ? '' : ' sym-dot'}" viewBox="0 0 10 10" fill="currentColor" aria-label="${sym || '・'}">${SVG[sym] ?? SVG['']}</svg>`;
+const TAIL = ['L', 'Jam', 'HH', '?'];
+
+/** 表に出てくるサイズの並び（数字の小さい順 → L → Jam → HH）と記号 */
+export function markLegend(marks) {
+  const labels = [...new Set(marks.map((m) => m.label))];
+  labels.sort((a, b) => {
+    const ta = TAIL.indexOf(a), tb = TAIL.indexOf(b);
+    if (ta >= 0 || tb >= 0) return (ta < 0 ? -1 : ta) - (tb < 0 ? -1 : tb);
+    return Number(a) - Number(b);
+  });
+  return labels.map((label, i) => ({ label, sym: MARK_SYMBOLS[i] || '' }));
+}
+
+/** 入口から開くときのポジション：その場面の記録・レンジ表のうち、いちばん新しいもの。なければ先頭 */
+export function defaultRangePos(p, sceneId, { exclude = [] } = {}) {
+  const sc = SCENE_POS[sceneId];
+  if (!sc) return null;
+  const ok = (pos) => pos && sc.includes(pos) && !exclude.includes(pos);
+  let best = null, bestT = -1;
+  const consider = (pos, t) => { if (ok(pos) && (t || 0) > bestT) { best = pos; bestT = t || 0; } };
+  const src = { rfi: p.rfi, cc: (p.coldcall || []).filter((e) => !e.three), '3cc': (p.coldcall || []).filter((e) => e.three), '3bet': p.threebet }[sceneId] || [];
+  src.forEach((e) => consider(e.position, e.at));
+  Object.entries(p.ranges || {}).forEach(([k, v]) => { const [s, pos] = k.split(':'); if (s === sceneId) consider(pos, v.updatedAt); });
+  return best || sc.find((x) => !exclude.includes(x)) || sc[0];
+}
