@@ -6,6 +6,7 @@ import { openSheet, confirmDialog, promptDialog, toast } from '../ui.js';
 import { openRateForm } from './hhEditor.js';
 import { APP_VERSION } from '../version.js';
 import { downloadBackup, canShareFile, shareBackup, readBackup, applyBackup } from '../backup.js';
+import { backupDue, syncBackupNotice, setBackupNotify, notifySupported, BACKUP_DAYS } from '../backupAlert.js';
 
 const up = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>';
 const down = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
@@ -53,7 +54,7 @@ export function openSystem() {
       </div>
     </div>
     <div class="sys-group">
-      <button class="sys-row" data-act="backup"><span>バックアップ</span><em>書き出し・読み込み</em>${icon.chevron}</button>
+      <button class="sys-row" data-act="backup"><span>バックアップ${backupDue() ? '<i class="alert-dot"></i>' : ''}<small>最終：${fmtDateTime(state.settings.lastBackupAt)}</small></span><em>書き出し・読み込み</em>${icon.chevron}</button>
     </div>
     <div class="sys-group">
       <div class="sys-row sys-row-static"><span>バージョン</span><em class="sys-ver">${APP_VERSION}</em></div>
@@ -209,24 +210,36 @@ function fmtDateTime(t) {
 function openBackup(refreshParent) {
   page('バックアップ', () => `
     <div class="sys-group">
-      <div class="sys-row sys-row-static"><span>前回の書き出し</span><em>${fmtDateTime(state.settings.lastBackupAt)}</em></div>
+      <div class="sys-row sys-row-static"><span>最終バックアップ${backupDue() ? '<i class="alert-dot"></i>' : ''}<small>「共有して保存」をした日時</small></span><em>${fmtDateTime(state.settings.lastBackupAt)}</em></div>
       <div class="sys-row sys-row-static"><span>プレイヤー数</span><em>${state.players.length}人</em></div>
     </div>
     <h3 class="sys-h">書き出し</h3>
     <div class="sys-group">
       <button class="sys-row" data-act="download"><span>ファイルとして保存<small>端末の「ダウンロード」フォルダに保存します</small></span>${icon.chevron}</button>
-      ${canShareFile() ? `<button class="sys-row" data-act="share"><span>共有して保存<small>Googleドライブなど、共有先のアプリに保存します</small></span>${icon.chevron}</button>` : ''}
+      ${canShareFile() ? `<button class="sys-row" data-act="share"><span>共有して保存<small>Googleドライブなど、共有先のアプリに保存します（.txt）</small></span>${icon.chevron}</button>` : ''}
     </div>
+    ${notifySupported() ? `<div class="sys-group">
+      <div class="sys-row sys-row-static">
+        <span>アプリアイコンでも知らせる<small>最終バックアップ後の更新から${BACKUP_DAYS}日以上たったら通知を出します（アイコンにドットが付きます）</small></span>
+        <button class="switch ${state.settings.backupNotify ? 'on' : ''}" data-act="notify" role="switch" aria-checked="${!!state.settings.backupNotify}"><i></i></button>
+      </div>
+    </div>` : ''}
     <h3 class="sys-h">読み込み</h3>
     <div class="sys-group">
       <label class="sys-row" for="backup-file"><span>バックアップから復元<small>今入っているデータは削除され、ファイルの内容に置き換わります</small></span>${icon.chevron}</label>
-      <input type="file" id="backup-file" accept=".json,application/json" hidden>
+      <input type="file" id="backup-file" accept=".json,.txt,application/json,text/plain" hidden>
     </div>
-    <p class="hint sys-note">機種変更やアプリの入れ直しのときは、書き出したファイルを新しい端末で読み込むと元に戻せます。<br><b class="warn">注意：復元すると、今入っている元のデータはすべて削除されます。</b>必要なら先に「ファイルとして保存」で書き出してください。</p>`,
+    <p class="hint sys-note">最終バックアップから${BACKUP_DAYS}日以上たっている更新があると、設定ボタンに赤い点が付きます（「共有して保存」で消えます）。<br>機種変更やアプリの入れ直しのときは、書き出したファイルを新しい端末で読み込むと元に戻せます。<br><b class="warn">注意：復元すると、今入っている元のデータはすべて削除されます。</b>必要なら先に「ファイルとして保存」で書き出してください。</p>`,
   async (b, draw) => {
     try {
       if (b.dataset.act === 'download') { downloadBackup(); toast('保存しました'); }
-      if (b.dataset.act === 'share') { await shareBackup(); }
+      if (b.dataset.act === 'share') { await shareBackup(); toast('バックアップしました'); syncBackupNotice(); }
+      if (b.dataset.act === 'notify') {
+        const r = await setBackupNotify(!state.settings.backupNotify);
+        if (r.reason === 'denied') toast('通知が許可されていません（端末の設定で許可してください）');
+        commit();
+        syncBackupNotice();
+      }
     } catch (e) {
       if (e?.name !== 'AbortError') toast('書き出しに失敗しました');
     }

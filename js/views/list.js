@@ -3,6 +3,7 @@ import { state, isSeated, affName, tagName, findPlayer, ymd } from '../store.js'
 import { esc, groupByRatio, groupRFI, splitByRate, rfiRatio, tbRatio, dayLabel, rfiFaced, rfiVsLabel } from '../format.js';
 import { comboHandHTML } from '../cards.js';
 import { icon } from '../icons.js';
+import { backupDue } from '../backupAlert.js';
 
 const collator = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' });
 
@@ -184,7 +185,7 @@ export function listPaneHTML(ui) {
     <header class="topbar">
       <h1>Players</h1>
       <button class="ic ${filtersActive() ? 'has-dot' : ''}" data-act="filter" aria-label="表示設定">${icon.sliders}</button>
-      <button class="ic" data-act="system" aria-label="システム">${icon.gear}</button>
+      <button class="ic ${backupDue() ? 'has-alert' : ''}" data-act="system" aria-label="システム">${icon.gear}</button>
     </header>
     <nav class="tabs" id="tabs">${tabHTML}</nav>
     <div class="list scroll" id="list">${body}<div class="list-pad"></div></div>

@@ -9,6 +9,7 @@ import { openSystem } from './views/system.js';
 import { openTextEditor } from './views/textEditor.js';
 import { openHHAuto } from './views/hhAuto.js';
 import { confirmDialog, toast, pushLayer, popLayer } from './ui.js';
+import { syncBackupNotice } from './backupAlert.js';
 
 const ui = { tab: 'all', selectedId: null, detailOpen: false };
 const app = document.getElementById('app');
@@ -167,6 +168,12 @@ async function boot() {
   subscribe(render);
   startDayWatcher();
   render();
+  // バックアップのお知らせ通知（変更のたび・アプリに戻ったときに状態を合わせる）
+  let noticeTimer = null;
+  const syncNotice = () => { clearTimeout(noticeTimer); noticeTimer = setTimeout(syncBackupNotice, 800); };
+  subscribe(syncNotice);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNotice(); });
+  navigator.serviceWorker?.ready.then(syncNotice).catch(() => {});
 }
 boot();
 

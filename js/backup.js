@@ -8,18 +8,19 @@ function stamp(d = new Date()) {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
 }
 
-function makeFile() {
-  state.settings.lastBackupAt = Date.now();
-  commit();
-  const data = { app: APP, format: 1, exportedAt: state.settings.lastBackupAt, state };
-  const name = `ngd-pmemo_${stamp()}.json`;
-  const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
-  return { name, blob };
+// lastBackupAt を「このファイルの時刻」にして書き出すか（共有して保存のときだけ）
+function makeFile({ asBackup, ext, type }) {
+  const at = Date.now();
+  const st = asBackup ? { ...state, settings: { ...state.settings, lastBackupAt: at } } : state;
+  const data = { app: APP, format: 1, exportedAt: at, state: st };
+  const name = `ngd-pmemo_${stamp(new Date(at))}.${ext}`;
+  const blob = new Blob([JSON.stringify(data, null, 1)], { type });
+  return { name, blob, at };
 }
 
-/** 端末にファイルとして保存（ダウンロード） */
+/** 端末にファイルとして保存（ダウンロード）。最終バックアップには数えない */
 export function downloadBackup() {
-  const { name, blob } = makeFile();
+  const { name, blob } = makeFile({ asBackup: false, ext: 'json', type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -31,17 +32,20 @@ export function downloadBackup() {
   return name;
 }
 
+// Chrome の共有は JSON ファイルを受け付けないので、中身は JSON のまま .txt で共有する
 export function canShareFile() {
   try {
-    return !!navigator.canShare?.({ files: [new File(['{}'], 'x.json', { type: 'application/json' })] });
+    return !!navigator.canShare?.({ files: [new File(['{}'], 'x.txt', { type: 'text/plain' })] });
   } catch { return false; }
 }
 
-/** 共有メニューから保存（Googleドライブなど） */
+/** 共有メニューから保存（Googleドライブなど）。共有先を選んだら最終バックアップとして記録 */
 export async function shareBackup() {
-  const { name, blob } = makeFile();
-  const file = new File([blob], name, { type: 'application/json' });
-  await navigator.share({ files: [file], title: `${APP} バックアップ` });
+  const { name, blob, at } = makeFile({ asBackup: true, ext: 'txt', type: 'text/plain' });
+  const file = new File([blob], name, { type: 'text/plain' });
+  await navigator.share({ files: [file], title: `${APP} バックアップ` }); // キャンセルは AbortError
+  state.settings.lastBackupAt = at;
+  commit();
   return name;
 }
 
@@ -49,7 +53,7 @@ export async function shareBackup() {
 export async function readBackup(file) {
   const text = await file.text();
   let obj;
-  try { obj = JSON.parse(text); } catch { throw new Error('JSONファイルとして読み込めませんでした'); }
+  try { obj = JSON.parse(text); } catch { throw new Error('バックアップファイルとして読み込めませんでした'); }
   const s = obj?.app === APP ? obj.state : obj;
   if (!s || !Array.isArray(s.players) || !Array.isArray(s.rates)) throw new Error(`${APP}のバックアップファイルではないようです`);
   return { state: s, exportedAt: obj.exportedAt || null };

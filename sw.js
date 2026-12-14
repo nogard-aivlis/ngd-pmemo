@@ -1,6 +1,6 @@
 // オフライン対応：アプリのファイルを端末に保存しておく
 // 更新時は VERSION を変える（変えなくても、次回起動時に裏で最新に入れ替わる）
-const VERSION = 'v30'; // js/version.js の APP_VERSION と同じにする
+const VERSION = 'v31'; // js/version.js の APP_VERSION と同じにする
 const CACHE = `ngd-pmemo-${VERSION}`;
 const FILES = [
   './',
@@ -20,6 +20,7 @@ const FILES = [
   'js/hhSwap.js',
   'js/views/playerPick.js',
   'js/backup.js',
+  'js/backupAlert.js',
   'js/views/list.js',
   'js/views/filter.js',
   'js/views/editor.js',
@@ -61,6 +62,17 @@ self.addEventListener('fetch', (e) => {
         .catch(() => null);
       if (cached) { e.waitUntil(fresh); return cached; }
       return (await fresh) || new Response('offline', { status: 503 });
+    }),
+  );
+});
+
+// バックアップのお知らせ通知をタップ → アプリを開く（開いていれば前に出す）
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      const c = list.find((w) => new URL(w.url).origin === location.origin);
+      return c ? c.focus() : self.clients.openWindow('./');
     }),
   );
 });

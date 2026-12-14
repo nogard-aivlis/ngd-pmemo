@@ -30,7 +30,8 @@ export const PF_ACTIONS = ['o', 'c'];
    rates:        [{ id, sb, bb, ante }],
    defaultRateId,
    history:      [{ day:'YYYY-MM-DD', playerId, at }],  // 同じ日・同じ人は1件
-   settings: { dayStartHour, seatedOnly, sort:'abc'|'updated', tagFilter:[tagId...] }
+   settings: { dayStartHour, seatedOnly, sort:'abc'|'updated', tagFilter:[tagId...], lastBackupAt, backupNotify }
+   lastBackupAt：最後に「共有して保存」した時刻（ダウンロードは数えない）
  }
  カードは "As" "Td" "8h" "3c" の形式（ランク + スート s/h/d/c）
  レートは入力時の値をコピーして持つので、後でレートを削除しても数値は崩れない
@@ -45,7 +46,7 @@ export function defaultState() {
     rates: [{ id: 'r_default', sb: 100, bb: 200, ante: 0 }],
     defaultRateId: 'r_default',
     history: [],
-    settings: { dayStartHour: 5, seatedOnly: false, sort: 'abc', tagFilter: [], lastBackupAt: null },
+    settings: { dayStartHour: 5, seatedOnly: false, sort: 'abc', tagFilter: [], lastBackupAt: null, backupNotify: false },
   };
 }
 
