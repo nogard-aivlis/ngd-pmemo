@@ -26,6 +26,36 @@ export const SCENES = [
   { id: 'sq', label: 'sqz', pos: TB },
 ];
 export const sceneOf = (id) => SCENES.find((s) => s.id === id);
+
+// ---------- 統合レンジ表（場面ごとに全ポジションの表を重ねる。見るだけ） ----------
+export const ALL_POS = 'all';
+/** 統合で色を優先するポジションの順（早い順。3bet系は OOP → IP → bvb、iso は その他 → bvb） */
+const PRIORITY = { '3bet': ['OOP', 'IP', 'bvb'], vs3: ['OOP', 'IP', 'bvb'], sq: ['OOP', 'IP', 'bvb'], iso: ['other', 'bvb'] };
+export const priorityOf = (sc) => (PRIORITY[sc.id] || sc.pos.map((x) => x.id)).map((id) => sc.pos.find((x) => x.id === id));
+// ポジションの色：早い順に 紺 → 朱 → 金 → 深緑 → シアン → 白 → 赤紫（色も明るさもはっきり違う7色。色弱でも隣どうしが見分けやすいよう調整）
+const RAMP = ['#3a4fae', '#ff5a36', '#ffc23d', '#17592b', '#00a6c8', '#f6f3ee', '#b8329f'];
+export const LIGHT_POS_COLORS = new Set(['#ffc23d', '#f6f3ee']); // 文字を黒にする色
+/** 場面のポジションごとの色 [{ id, label, color }]（優先順） */
+export function posColors(sc) {
+  const pr = priorityOf(sc);
+  const n = pr.length;
+  return pr.map((x, k) => ({ ...x, color: RAMP[n > 1 ? Math.round((k * (RAMP.length - 1)) / (n - 1)) : 0] }));
+}
+/**
+ * 統合：マスごとに、そのアクション（bit）が入っている一番早いポジションの番号（posColors の並び）。なければ -1
+ * 戻り値 { owner: [169], pct: そのアクションが入っている組み合わせの% }
+ */
+export function combinedCells(player, sc, bit) {
+  const pcs = posColors(sc).map((x) => getCells(player, rangeKey(sc.id, x.id)));
+  const owner = Array(CELLS).fill(-1);
+  let c = 0;
+  for (let i = 0; i < CELLS; i++) {
+    const k = pcs.findIndex((cells) => Number(cells[i]) & bit);
+    owner[i] = k;
+    if (k >= 0) c += combos(i);
+  }
+  return { owner, pct: (c / 1326) * 100 };
+}
 export const rangeKey = (scene, pos) => `${scene}:${pos}`;
 
 /** マス番号 → 'AKs' / 'AKo' / 'AA'（右上がスーテッド、左下がオフスート） */

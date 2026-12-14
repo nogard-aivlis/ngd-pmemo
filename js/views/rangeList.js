@@ -3,30 +3,31 @@ import { findPlayer } from '../store.js';
 import { esc } from '../format.js';
 import { icon } from '../icons.js';
 import { openSheet } from '../ui.js';
-import { SCENES, rangeKey, getCells, hasRange, ACT_BITS, CELLS } from '../range.js';
+import { SCENES, rangeKey, getCells, hasRange, ACT_BITS, CELLS, ALL_POS, posColors, combinedCells } from '../range.js';
 import { rangeMarks } from '../rangeData.js';
 import { openRange } from './rangeEditor.js';
 
 // 表と同じ色（CSS の --act-r / --act-c / --act-f）
 const actColors = () => { const cs = getComputedStyle(document.documentElement); return ['--act-r', '--act-c', '--act-f'].map((v) => cs.getPropertyValue(v).trim()); };
 
-/** 小さな表（canvas）を描く */
-function drawThumb(canvas, cells) {
+/** 小さな表（canvas）を描く。fills: 169個の [色...] */
+function drawThumb(canvas, fills) {
   const dpr = window.devicePixelRatio || 1;
   const size = canvas.clientWidth || 64;
   canvas.width = size * dpr; canvas.height = size * dpr;
   const ctx = canvas.getContext('2d');
   ctx.scale(dpr, dpr);
   const cw = size / 13;
-  const COLORS = actColors();
   for (let i = 0; i < CELLS; i++) {
     const x = (i % 13) * cw, y = Math.floor(i / 13) * cw;
-    const v = Number(cells[i]);
-    const acts = ACT_BITS.map((b, k) => (v & b ? k : -1)).filter((k) => k >= 0);
-    if (!acts.length) { ctx.fillStyle = '#262c36'; ctx.fillRect(x + 0.3, y + 0.3, cw - 0.6, cw - 0.6); continue; }
-    acts.forEach((k, j) => { ctx.fillStyle = COLORS[k]; ctx.fillRect(x + 0.3 + (j * (cw - 0.6)) / acts.length, y + 0.3, (cw - 0.6) / acts.length, cw - 0.6); });
+    const cols = fills[i];
+    if (!cols.length) { ctx.fillStyle = '#262c36'; ctx.fillRect(x + 0.3, y + 0.3, cw - 0.6, cw - 0.6); continue; }
+    cols.forEach((col, j) => { ctx.fillStyle = col; ctx.fillRect(x + 0.3 + (j * (cw - 0.6)) / cols.length, y + 0.3, (cw - 0.6) / cols.length, cw - 0.6); });
   }
 }
+const actFills = (cells) => { const C = actColors(); return Array.from({ length: CELLS }, (_, i) => ACT_BITS.map((b, k) => (Number(cells[i]) & b ? C[k] : null)).filter(Boolean)); };
+/** 統合（raise）の小さな図：マスの色は一番早いポジション */
+const allFills = (p, sc) => { const pcs = posColors(sc); return combinedCells(p, sc, ACT_BITS[0]).owner.map((k) => (k >= 0 ? [pcs[k].color] : [])); };
 
 export function openRangeList({ playerId }) {
   const p = findPlayer(playerId);
@@ -46,6 +47,14 @@ export function openRangeList({ playerId }) {
                 <section class="rl-sec">
                   <h2>${esc(sc.label)}</h2>
                   <div class="rl-tiles">
+                    ${(() => {
+                      const any = sc.pos.some((x) => hasRange(p, rangeKey(sc.id, x.id)));
+                      return `<button class="rl-tile rl-tile-all ${any ? 'is-made' : ''}" data-act="open-range" data-scene="${sc.id}" data-pos="${ALL_POS}">
+                        <span class="rl-pos">統合</span>
+                        ${any ? `<canvas class="rl-thumb" data-all="${sc.id}"></canvas>` : '<span class="rl-thumb rl-empty">なし</span>'}
+                        <span class="rl-n">raise</span>
+                      </button>`;
+                    })()}
                     ${sc.pos.map((x) => {
                       const key = rangeKey(sc.id, x.id);
                       const made = hasRange(p, key);
@@ -61,7 +70,7 @@ export function openRangeList({ playerId }) {
               <p class="hint">作った表は小さな図で表示します。「記録」は、その表に重ねて表示できるハンドの数です。</p>
             </div>
           </div>`;
-        el.querySelectorAll('canvas.rl-thumb').forEach((c) => drawThumb(c, getCells(p, c.dataset.key)));
+        el.querySelectorAll('canvas.rl-thumb').forEach((c) => drawThumb(c, c.dataset.all ? allFills(p, SCENES.find((s) => s.id === c.dataset.all)) : actFills(getCells(p, c.dataset.key))));
       };
       el.addEventListener('click', (e) => {
         const b = e.target.closest('[data-act]');

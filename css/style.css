@@ -679,3 +679,16 @@ label.sys-row:active { background: var(--surface2); }
 .pl-head .pl-acts { margin-top: 0; }
 .pl.pl-compact .pl-head { margin: -6px -6px -6px -12px; padding: 6px 6px 6px 12px; border-bottom: 0; }
 .pl.pl-compact.is-seated .pl-head { margin-left: -10px; padding-left: 10px; }
+/* 統合レンジ表 */
+.rg-tab-all { flex: 1.3 0 auto; }
+.rg-cell.is-light span { color: #101317; text-shadow: none; }
+.rg-pc.is-cur b { text-decoration: underline; text-underline-offset: 3px; }
+.rg-poslg { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 2px 8px; font-size: 12px; font-weight: 700; color: var(--text); }
+.rg-poslg span, .rg-d-pos { display: inline-flex; align-items: center; gap: 5px; }
+.rg-poslg i, .rg-d-pos i { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
+.rg-cmodes { grid-template-columns: repeat(2, 1fr); }
+.rg-d-poss { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 13px; }
+.rl-tiles { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
+.rl-tile-all { border-color: #4a5566; background: #232a34; }
+.rg-tab { flex: 1 1 0; min-width: 0; padding: 8px 2px; white-space: nowrap; }
+.rg-tab-all { flex: 1.3 1 0; }

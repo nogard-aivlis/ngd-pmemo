@@ -6,7 +6,7 @@ import { icon } from '../icons.js';
 import { openSheet, confirmDialog, toast } from '../ui.js';
 import { rangeImageBlob } from '../rangeImage.js';
 import { rangeMarks, markLegend, symbolSVG } from '../rangeData.js';
-import { ACTS, SCENES, sceneOf, rangeKey, handName, getCells, saveCells, actionPercents, ACT_BITS, CELLS, combos, topCells } from '../range.js';
+import { ACTS, SCENES, sceneOf, rangeKey, handName, getCells, saveCells, actionPercents, ACT_BITS, CELLS, combos, topCells, ALL_POS, posColors, combinedCells, LIGHT_POS_COLORS } from '../range.js';
 
 const ACT_CLASS = ['a-r', 'a-c', 'a-f']; // レイズ系・コール系・フォールド
 const ACT_COLOR = ['var(--act-r)', 'var(--act-c)', 'var(--act-f)'];
@@ -25,13 +25,25 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
   const p = findPlayer(playerId);
   if (!p || !sceneOf(scene)) return;
   let sc = sceneOf(scene);
-  let ps = sc.pos.some((x) => x.id === pos) ? pos : sc.pos[0].id;
+  let ps = pos === ALL_POS || sc.pos.some((x) => x.id === pos) ? pos : sc.pos[0].id;
   let pen = 0; // 0..2 = アクション、3 = 消す
-  let cells = getCells(p, rangeKey(sc.id, ps)).split('');
+  const isAll = () => ps === ALL_POS; // 統合タブ（全ポジションを重ねて見るだけ）
+  const tabs = () => [{ id: ALL_POS, label: '統合' }, ...sc.pos];
+  const posLabel = () => tabs().find((x) => x.id === ps).label;
+  const loadCells = () => (isAll() ? Array(CELLS).fill('0') : getCells(p, rangeKey(sc.id, ps)).split(''));
+  let cells = loadCells();
   let history = [];
-  // 記録データの重ね表示
+  // 統合：raise / call の切り替え（0 / 1）と、マスごとの色（一番早いポジション）
+  let cMode = 0;
+  const combo = () => combinedCells(p, sc, ACT_BITS[cMode]);
+  // 記録データの重ね表示（統合では全ポジションの記録をまとめる）
   let marks = [], legend = [], markFilter = 'all';
-  const loadMarks = () => { marks = rangeMarks(p, sc.id, ps); legend = markLegend(marks); markFilter = 'all'; };
+  const loadMarks = () => {
+    marks = isAll()
+      ? sc.pos.flatMap((x) => rangeMarks(p, sc.id, x.id).map((m) => ({ ...m, src: `${x.label} ${m.src}` })))
+      : rangeMarks(p, sc.id, ps);
+    legend = markLegend(marks); markFilter = 'all';
+  };
   loadMarks();
   const symOf = (label) => symbolSVG(legend.find((l) => l.label === label)?.sym || '');
   const shownMarks = () => (markFilter === 'all' ? marks : marks.filter((m) => m.label === markFilter));
@@ -51,6 +63,15 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
   const detailHTML = (i) => {
     const v = Number(cells[i]);
     const acts = ACT_BITS.map((b, k) => (v & b ? ACTS[k] : null)).filter(Boolean);
+    // 統合：ポジションごとのアクション（例 EP raise ／ CO raise・call）
+    const allRange = () => {
+      const parts = posColors(sc).map((x) => {
+        const pv = Number(getCells(p, rangeKey(sc.id, x.id))[i]);
+        const pa = ACT_BITS.map((b, k) => (pv & b ? ACTS[k] : null)).filter(Boolean);
+        return pa.length ? `<span class="rg-d-pos"><i style="background:${x.color}"></i>${esc(x.label)} ${pa.join('・')}</span>` : '';
+      }).filter(Boolean);
+      return parts.length ? `<div class="rg-d-poss">${parts.join('')}</div>` : '';
+    };
     const list = marks.filter((m) => m.cell === i);
     const groups = new Map();
     for (const m of list) {
@@ -59,7 +80,8 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
       const g = groups.get(k); g.n++; if (m.at) g.dates.push(m.at);
     }
     const rows = [...groups.values()].map((g) => `<li><i class="mk mk-${g.act}">${symOf(g.label)}</i><span>${esc(g.label)}</span><span class="rg-d-act ${ACT_CLASS[g.act]}">${ACTS[g.act]}</span><span>×${g.n}</span><small>${esc(g.src)}${g.dates.length ? `・${g.dates.sort((a, b) => a - b).map(md).join(', ')}` : ''}</small></li>`).join('');
-    return `<div class="rg-d-head"><b>${handName(i)}</b><span>レンジ：${acts.length ? acts.join('・') : '未設定'}</span><button class="ic ic-sm" data-act="detail-close" aria-label="閉じる">${icon.close}</button></div>
+    return `<div class="rg-d-head"><b>${handName(i)}</b><span>${isAll() ? '' : `レンジ：${acts.length ? acts.join('・') : '未設定'}`}</span><button class="ic ic-sm" data-act="detail-close" aria-label="閉じる">${icon.close}</button></div>
+      ${isAll() ? allRange() || '<p class="rg-d-none">どのポジションのレンジにも入っていません</p>' : ''}
       ${rows ? `<ul class="rg-d-list">${rows}</ul>` : '<p class="rg-d-none">このハンドの記録はありません</p>'}`;
   };
 
@@ -80,6 +102,10 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
   };
 
   const percentsHTML = () => {
+    if (isAll()) {
+      // 統合：どれかのポジションでそのアクションが入っている組み合わせの%（foldは出さない）
+      return [0, 1].map((k) => `<span class="rg-pc ${ACT_CLASS[k]} ${cMode === k ? 'is-cur' : ''}"><i></i>${ACTS[k]} <b>${combinedCells(p, sc, ACT_BITS[k]).pct.toFixed(1)}%</b></span>`).join('');
+    }
     const pc = actionPercents(cells);
     return ACTS.map((a, k) => `<span class="rg-pc ${ACT_CLASS[k]}"><i></i>${esc(a)} <b>${pc[k].toFixed(1)}%</b></span>`).join('');
   };
@@ -98,13 +124,30 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
           <div class="page-body scroll">
             <div class="rg-wrap">
               <div class="rg-scenes">${SCENES.map((s) => `<button class="rg-scene ${s.id === sc.id ? 'on' : ''}" data-act="scene" data-v="${s.id}">${esc(s.label)}</button>`).join('')}</div>
-              <div class="rg-tabs">${sc.pos.map((x) => `<button class="rg-tab ${x.id === ps ? 'on' : ''}" data-act="pos" data-v="${x.id}">${esc(x.label)}</button>`).join('')}</div>
+              <div class="rg-tabs">${tabs().map((x) => `<button class="rg-tab ${x.id === ALL_POS ? 'rg-tab-all' : ''} ${x.id === ps ? 'on' : ''}" data-act="pos" data-v="${x.id}">${esc(x.label)}</button>`).join('')}</div>
               <div class="rg-pcs" id="rg-pcs">${percentsHTML()}</div>
+              ${isAll() ? `<div class="rg-poslg">${posColors(sc).map((x) => `<span><i style="background:${x.color}"></i>${esc(x.label)}</span>`).join('')}</div>` : ''}
               ${legendHTML()}
               <div class="rg-grid" id="rg-grid">
-                ${(() => { const list = shownMarks(); return cells.map((v, i) => `<div class="rg-cell ${v !== '0' ? 'is-set' : ''}" data-i="${i}" style="background:${cellBackground(Number(v))}"><span>${handName(i)}</span>${cellMarksHTML(i, list)}</div>`).join(''); })()}
+                ${(() => {
+                  const list = shownMarks();
+                  if (isAll()) {
+                    const pcs = posColors(sc);
+                    const { owner } = combo();
+                    return owner.map((k, i) => {
+                      const col = k >= 0 ? pcs[k].color : '';
+                      return `<div class="rg-cell ${k >= 0 ? 'is-set' : ''} ${LIGHT_POS_COLORS.has(col) ? 'is-light' : ''}" data-i="${i}" style="background:${col}"><span>${handName(i)}</span>${cellMarksHTML(i, list)}</div>`;
+                    }).join('');
+                  }
+                  return cells.map((v, i) => `<div class="rg-cell ${v !== '0' ? 'is-set' : ''}" data-i="${i}" style="background:${cellBackground(Number(v))}"><span>${handName(i)}</span>${cellMarksHTML(i, list)}</div>`).join('');
+                })()}
               </div>
               <div class="rg-detail" id="rg-detail" hidden></div>
+              ${isAll() ? `
+              <div class="rg-pens rg-cmodes">
+                ${[0, 1].map((k) => `<button class="rg-pen ${ACT_CLASS[k]} ${cMode === k ? 'on' : ''}" data-act="cmode" data-v="${k}"><i></i>${ACTS[k]}</button>`).join('')}
+              </div>
+              <p class="hint rg-hint">統合は、${esc(sc.label)} の各ポジションの表を重ねたものです（見るだけ。直すときは各ポジションのタブで）。マスの色は、そのアクションが入っている一番早いポジションの色です。マスをタップすると、ポジションごとのアクションと記録が見られます。</p>` : `
               <div class="rg-pens">
                 ${ACTS.map((a, k) => `<button class="rg-pen ${ACT_CLASS[k]} ${pen === k ? 'on' : ''}" data-act="pen" data-v="${k}"><i></i>${esc(a)}</button>`).join('')}
                 <button class="rg-pen rg-erase ${pen === 3 ? 'on' : ''}" data-act="pen" data-v="3">消す</button>
@@ -114,7 +157,7 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
                 <button class="btn" data-act="clear" ${cells.some((v) => v !== '0') ? '' : 'disabled'}>全部消す</button>
                 <button class="btn" data-act="undo" ${history.length ? '' : 'disabled'}>↶ ひとつ戻す</button>
               </div>
-              <p class="hint rg-hint">ペンを選んで、マスをタップするか、なぞって塗ります。マスを長押しすると、そのハンドの記録が見られます。スライダーでは、選んだアクションを強い順の上位から5%ずつ塗れます（foldは弱い順の下位から）。同じアクションのマスをもう一度なぞると外れます。1つのマスに複数のアクションを入れると、左から ${ACTS.map(esc).join('・')} の順に塗り分けます。</p>
+              <p class="hint rg-hint">ペンを選んで、マスをタップするか、なぞって塗ります。マスを長押しすると、そのハンドの記録が見られます。スライダーでは、選んだアクションを強い順の上位から5%ずつ塗れます（foldは弱い順の下位から）。同じアクションのマスをもう一度なぞると外れます。1つのマスに複数のアクションを入れると、左から ${ACTS.map(esc).join('・')} の順に塗り分けます。</p>`}
             </div>
           </div>`;
         bindGrid();
@@ -164,6 +207,13 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
           el.querySelector(`.rg-cell[data-i="${i}"]`).classList.add('is-peek');
         };
         grid.addEventListener('contextmenu', (e) => e.preventDefault());
+        if (isAll()) {
+          // 統合は見るだけ：タップ（長押しでも）で詳細
+          let downAt = -1;
+          grid.addEventListener('pointerdown', (e) => { downAt = cellAt(e.clientX, e.clientY); if (downAt >= 0) e.preventDefault(); });
+          grid.addEventListener('pointerup', (e) => { const i = cellAt(e.clientX, e.clientY); if (i >= 0 && i === downAt) showDetail(i); downAt = -1; });
+          return;
+        }
         grid.addEventListener('pointerdown', (e) => {
           const i = cellAt(e.clientX, e.clientY);
           if (i < 0) return;
@@ -221,25 +271,43 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
           case 'close': close(); return;
           case 'scene':
             if (v === sc.id) return;
-            sc = sceneOf(v); ps = sc.pos[0].id;
-            cells = getCells(p, key()).split(''); history = []; loadMarks();
+            sc = sceneOf(v); if (!isAll()) ps = sc.pos[0].id; // 統合を見ていたら、次の場面も統合で
+            cells = loadCells(); history = []; loadMarks();
             break;
           case 'pos':
             if (v === ps) return;
-            ps = v; cells = getCells(p, key()).split(''); history = []; loadMarks();
+            ps = v; cells = loadCells(); history = []; loadMarks();
             break;
           case 'save-img': {
-            const posLabel = sc.pos.find((x) => x.id === ps).label;
-            const blob = await rangeImageBlob({ cells: cells.join(''), title: sc.label, pos: posLabel });
+            const cs = getComputedStyle(document.documentElement);
+            const actCol = ['--act-r', '--act-c', '--act-f'].map((x) => cs.getPropertyValue(x).trim());
+            let opt;
+            if (isAll()) {
+              const pcs = posColors(sc);
+              const { owner, pct } = combo();
+              opt = {
+                sub: `${ACTS[cMode]} ${pct.toFixed(1)}%`,
+                legend: pcs.map((x) => ({ color: x.color, label: x.label })),
+                fills: owner.map((k) => (k >= 0 ? [pcs[k].color] : [])),
+                dark: LIGHT_POS_COLORS,
+              };
+            } else {
+              const pc = actionPercents(cells);
+              opt = {
+                legend: ACTS.map((a, k) => ({ color: actCol[k], label: a, value: `${pc[k].toFixed(1)}%` })),
+                fills: cells.map((v) => ACT_BITS.map((b, k) => (Number(v) & b ? actCol[k] : null)).filter(Boolean)),
+              };
+            }
+            const blob = await rangeImageBlob({ title: sc.label, pos: posLabel(), ...opt });
             if (!blob) { toast('画像を作れませんでした'); return; }
             const d = new Date();
             const pad = (n) => String(n).padStart(2, '0');
-            const name = `range_${sc.label}_${posLabel}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.png`;
+            const name = `range_${sc.label}_${isAll() ? `all-${ACTS[cMode]}` : posLabel()}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.png`;
             // 共有メニューを開く（LINE・Discord・フォトなどへ）。使えない端末ではダウンロード
             const file = new File([blob], name, { type: 'image/png' });
             if (navigator.canShare?.({ files: [file] })) {
               try {
-                await navigator.share({ files: [file], title: `${sc.label} ${posLabel}` });
+                await navigator.share({ files: [file], title: `${sc.label} ${posLabel()}` });
               } catch (err) {
                 if (err?.name !== 'AbortError') toast('共有できませんでした');
               }
@@ -254,6 +322,7 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
             return;
           }
           case 'pen': pen = Number(v); break;
+          case 'cmode': cMode = Number(v); break;
           case 'mf': markFilter = v; break;
           case 'detail-close': {
             const d = el.querySelector('#rg-detail'); d.hidden = true; d.innerHTML = '';
@@ -265,7 +334,7 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
             save();
             break;
           case 'clear': {
-            const ok = await confirmDialog({ title: `${sc.label} ${sc.pos.find((x) => x.id === ps).label} のレンジを全部消しますか？`, message: '「ひとつ戻す」で元に戻せます。', okText: '全部消す', danger: true });
+            const ok = await confirmDialog({ title: `${sc.label} ${posLabel()} のレンジを全部消しますか？`, message: '「ひとつ戻す」で元に戻せます。', okText: '全部消す', danger: true });
             if (!ok) return;
             pushHistory(cells.join(''));
             cells = Array(CELLS).fill('0');
