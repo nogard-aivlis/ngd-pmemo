@@ -67,8 +67,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .list { flex: 1; min-height: 0; padding: 8px 8px 0; }
 .list-pad { height: calc(96px + env(safe-area-inset-bottom, 0px)); }
 .pl {
-  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
-  padding: 8px 6px 9px 12px; margin-bottom: 7px; cursor: pointer;
+  background: var(--surface); border: 1.5px solid #5a6678; border-radius: var(--radius); overflow: hidden;
+  padding: 8px 6px 9px 12px; margin-bottom: 10px; cursor: pointer;
 }
 .pl:active { background: var(--surface2); }
 .pl.is-seated { border-left: 3px solid var(--star); padding-left: 10px; }
@@ -333,9 +333,10 @@ textarea { resize: none; line-height: 1.55; min-height: 44px; overflow: hidden; 
 .dt-scroll { flex: 1; min-height: 0; padding: 10px 10px 0; }
 .dt-top { padding: 2px 4px 10px; }
 .dt-top .chips { margin-top: 0; }
-.dt-sec { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 8px; overflow: hidden; }
-.dt-sec-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 6px 12px; border-bottom: 1px solid var(--line); }
-.dt-sec-head h2 { margin: 0; font-size: 12px; font-weight: 700; color: var(--muted); letter-spacing: .03em; }
+/* セクションを見分けやすく：明るい枠 ＋ 見出しの帯 */
+.dt-sec { background: var(--surface); border: 1.5px solid #5a6678; border-radius: var(--radius); margin-bottom: 12px; overflow: hidden; }
+.dt-sec-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 6px 12px; background: #2a313c; border-bottom: 1px solid #4a5566; }
+.dt-sec-head h2 { margin: 0; font-size: 14px; font-weight: 800; color: #ffffff; letter-spacing: .03em; }
 .dt-sec-head h2 em { font-style: normal; font-weight: 400; margin-left: 6px; }
 .dt-add { display: inline-flex; align-items: center; gap: 2px; font-size: 11px; }
 .dt-add svg { width: 14px; height: 14px; }
@@ -578,7 +579,7 @@ label.sys-row:active { background: var(--surface2); }
 .pl-name-wrap .hh-btn + .quick-add { margin-left: 10px; }
 
 /* ---------- レンジ表 ---------- */
-:root { --act-r: #d9474e; --act-c: #2f9e5b; --act-f: #3f6fd1; }
+:root { --act-r: #ff1f3d; --act-c: #00c853; --act-f: #2962ff; } /* 色弱でも見分けやすいよう彩度を高くした赤・緑・青 */
 .rg-wrap { max-width: 620px; margin: 0 auto; padding: 10px 10px calc(30px + env(safe-area-inset-bottom)); }
 .rg-scenes, .rg-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
 .rg-scenes::-webkit-scrollbar, .rg-tabs::-webkit-scrollbar { display: none; }
@@ -615,7 +616,7 @@ label.sys-row:active { background: var(--surface2); }
 .rg-mks .mk { font-style: normal; font-size: 2.3cqw; line-height: 1; padding: 0 .25cqw; border-radius: 2px; background: rgba(8, 10, 13, .72); }
 .rg-cell:has(.rg-mks) span { transform: translateY(-18%); }
 .mk { font-style: normal; color: #cfd5de; }
-.mk-0 { color: #ff8a8f; } .mk-1 { color: #6fe39b; } .mk-2 { color: #8fb0ff; }
+.mk-0 { color: #ff6b7f; } .mk-1 { color: #3ee07f; } .mk-2 { color: #6b95ff; }
 .rg-legend { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 0 8px; }
 .rg-legend::-webkit-scrollbar { display: none; }
 .rg-lg { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--muted); font-size: 12px; font-weight: 700; }
@@ -629,7 +630,7 @@ label.sys-row:active { background: var(--surface2); }
 .rg-d-list li { display: flex; align-items: baseline; gap: 8px; font-size: 14px; }
 .rg-d-list small { color: var(--muted); font-size: 11px; margin-left: auto; text-align: right; }
 .rg-d-act { font-size: 12px; font-weight: 700; }
-.rg-d-act.a-r { color: #ff8a8f; } .rg-d-act.a-c { color: #6fe39b; } .rg-d-act.a-f { color: #8fb0ff; }
+.rg-d-act.a-r { color: #ff6b7f; } .rg-d-act.a-c { color: #3ee07f; } .rg-d-act.a-f { color: #6b95ff; }
 .rg-d-none { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
 .sym { width: 1em; height: 1em; display: block; }
 .rg-mks .mk { display: inline-grid; place-items: center; font-size: 2.1cqw; padding: .3cqw; }
@@ -668,3 +669,13 @@ label.sys-row:active { background: var(--surface2); }
 .rg-mks .sym.sym-dot { width: .8cqw; height: .8cqw; }
 .rg-mks .sym-dot circle { r: 4.2; }
 .rg-mks .mk:has(.sym-dot) { padding: .25cqw; margin-bottom: .5cqw; }
+.rg-save { display: inline-flex; align-items: center; gap: 5px; padding: 0 12px; height: 36px; }
+.rg-save svg { width: 18px; height: 18px; }
+
+/* 簡易表示のカード：詳細画面と同じく、名前の行を見出しの帯に */
+.pl-head { background: #2a313c; border-bottom: 1px solid #4a5566; margin: -8px -6px 6px -12px; padding: 6px 6px 5px 12px; align-items: center; }
+.pl.is-seated .pl-head { margin-left: -10px; padding-left: 10px; }
+.pl-head .pl-name-wrap { padding-top: 0; }
+.pl-head .pl-acts { margin-top: 0; }
+.pl.pl-compact .pl-head { margin: -6px -6px -6px -12px; padding: 6px 6px 6px 12px; border-bottom: 0; }
+.pl.pl-compact.is-seated .pl-head { margin-left: -10px; padding-left: 10px; }

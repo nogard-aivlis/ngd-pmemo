@@ -7,7 +7,8 @@ import { SCENES, rangeKey, getCells, hasRange, ACT_BITS, CELLS } from '../range.
 import { rangeMarks } from '../rangeData.js';
 import { openRange } from './rangeEditor.js';
 
-const COLORS = ['#d9474e', '#2f9e5b', '#3f6fd1'];
+// 表と同じ色（CSS の --act-r / --act-c / --act-f）
+const actColors = () => { const cs = getComputedStyle(document.documentElement); return ['--act-r', '--act-c', '--act-f'].map((v) => cs.getPropertyValue(v).trim()); };
 
 /** 小さな表（canvas）を描く */
 function drawThumb(canvas, cells) {
@@ -17,6 +18,7 @@ function drawThumb(canvas, cells) {
   const ctx = canvas.getContext('2d');
   ctx.scale(dpr, dpr);
   const cw = size / 13;
+  const COLORS = actColors();
   for (let i = 0; i < CELLS; i++) {
     const x = (i % 13) * cw, y = Math.floor(i / 13) * cw;
     const v = Number(cells[i]);

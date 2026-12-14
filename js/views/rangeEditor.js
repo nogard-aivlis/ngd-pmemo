@@ -3,7 +3,8 @@
 import { findPlayer } from '../store.js';
 import { esc } from '../format.js';
 import { icon } from '../icons.js';
-import { openSheet, confirmDialog } from '../ui.js';
+import { openSheet, confirmDialog, toast } from '../ui.js';
+import { rangeImageBlob } from '../rangeImage.js';
 import { rangeMarks, markLegend, symbolSVG } from '../rangeData.js';
 import { ACTS, SCENES, sceneOf, rangeKey, handName, getCells, saveCells, actionPercents, ACT_BITS, CELLS, combos, topCells } from '../range.js';
 
@@ -92,6 +93,7 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
           <header class="page-bar">
             <button class="ic" data-act="close" aria-label="閉じる">${icon.close}</button>
             <h1>レンジ表<small class="page-sub">${esc(p.name)}</small></h1>
+            <button class="btn btn-sm rg-save" data-act="save-img">${icon.share}<span>画像で共有</span></button>
           </header>
           <div class="page-body scroll">
             <div class="rg-wrap">
@@ -226,6 +228,31 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
             if (v === ps) return;
             ps = v; cells = getCells(p, key()).split(''); history = []; loadMarks();
             break;
+          case 'save-img': {
+            const posLabel = sc.pos.find((x) => x.id === ps).label;
+            const blob = await rangeImageBlob({ cells: cells.join(''), title: sc.label, pos: posLabel });
+            if (!blob) { toast('画像を作れませんでした'); return; }
+            const d = new Date();
+            const pad = (n) => String(n).padStart(2, '0');
+            const name = `range_${sc.label}_${posLabel}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.png`;
+            // 共有メニューを開く（LINE・Discord・フォトなどへ）。使えない端末ではダウンロード
+            const file = new File([blob], name, { type: 'image/png' });
+            if (navigator.canShare?.({ files: [file] })) {
+              try {
+                await navigator.share({ files: [file], title: `${sc.label} ${posLabel}` });
+              } catch (err) {
+                if (err?.name !== 'AbortError') toast('共有できませんでした');
+              }
+              return;
+            }
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url; a.download = name;
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 5000);
+            toast('画像を保存しました');
+            return;
+          }
           case 'pen': pen = Number(v); break;
           case 'mf': markFilter = v; break;
           case 'detail-close': {

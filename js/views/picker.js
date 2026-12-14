@@ -16,6 +16,7 @@ export function openPicker({ title, newLabel, getItems, selected, onCreate, onCh
       let adding = false;
       const draw = () => {
         const items = getItems();
+        const keep = [el.scrollTop, el.querySelector('.pick-list')?.scrollTop || 0];
         el.innerHTML = `
           <div class="sheet-grip"></div>
           <h2 class="sheet-title">${esc(title)}</h2>
@@ -34,6 +35,9 @@ export function openPicker({ title, newLabel, getItems, selected, onCreate, onCh
                </form>`
             : `<button class="pick-row pick-add" data-act="add">${icon.plus}<span>新規</span></button>`}
           <button class="btn btn-block" data-act="close">完了</button>`;
+        el.scrollTop = keep[0];
+        const list = el.querySelector('.pick-list');
+        if (list) list.scrollTop = keep[1];
         if (adding) {
           const f = el.querySelector('.pick-new');
           const input = el.querySelector('#pick-input');
@@ -61,7 +65,8 @@ export function openPicker({ title, newLabel, getItems, selected, onCreate, onCh
             if (i >= 0) selected.splice(i, 1);
             else selected.push(id);
             onChange();
-            draw();
+            // 描き直すとリストが先頭に戻るので、押した行のチェックだけ切り替える
+            b.classList.toggle('on', i < 0);
             break;
           }
           case 'add': adding = true; draw(); break;
