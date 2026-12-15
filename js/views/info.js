@@ -12,7 +12,8 @@ export const infoButtonHTML = (cls = '', tab = 'list') =>
 const TBD = '<span class="info-tbd">（確認中）</span>';
 
 /** 記号と説明の表 */
-const dl = (rows) => `<dl class="info-dl">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+// 1行（項目＋説明）ごとに div で包み、行単位で縞模様の背景を付ける
+const dl = (rows) => `<dl class="info-dl">${rows.map(([k, v]) => `<div class="info-row"><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
 const sec = (title, body) => `<section class="info-sec"><h2>${title}</h2>${body}</section>`;
 
 const TABS = [
