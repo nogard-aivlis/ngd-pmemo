@@ -3,6 +3,7 @@ import { commit, findPlayer } from '../store.js';
 import { esc } from '../format.js';
 import { icon } from '../icons.js';
 import { openSheet, confirmDialog, toast } from '../ui.js';
+import { infoButtonHTML } from './info.js';
 
 const LABEL = { appearance: '外見', memo: 'メモ' };
 
@@ -24,6 +25,7 @@ export function openTextEditor({ playerId, field }) {
         <header class="page-bar">
           <button class="ic" data-act="cancel" aria-label="キャンセル">${icon.close}</button>
           <h1>${LABEL[field]}の追加<small class="page-sub">${esc(p.name)}</small></h1>
+          ${infoButtonHTML()}
           <button class="btn btn-primary btn-sm" data-act="save">保存</button>
         </header>
         <div class="page-body scroll">

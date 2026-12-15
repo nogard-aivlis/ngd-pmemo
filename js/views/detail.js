@@ -4,6 +4,7 @@ import { esc, fmtRatio, rfiRatio, tbRatio, rateLabel, rfiFaced, rfiVsLabel, spli
 import { handHTML } from '../cards.js';
 import { hhLineHTML } from '../hh.js';
 import { icon } from '../icons.js';
+import { infoButtonHTML } from './info.js';
 
 const md = (t) => { if (!t) return ''; const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
 const newer = (a, b) => (b.at || 0) - (a.at || 0);
@@ -108,6 +109,7 @@ export function detailHTML(p) {
       <header class="topbar dt-bar">
         <button class="ic only-narrow" data-act="back" aria-label="戻る">${icon.back}</button>
         <h1 class="detail-name">${esc(p.name)}</h1>
+        ${infoButtonHTML('only-narrow')}
         <button class="hh-btn" data-act="hh" aria-label="HH自動入力"><span>HH</span></button>
         <button class="ic star ${seated ? 'on' : ''}" data-act="seat" aria-label="同卓">${icon.star}</button>
         <button class="ic" data-act="edit" aria-label="編集">${icon.pen}</button>

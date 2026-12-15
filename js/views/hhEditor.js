@@ -1,14 +1,15 @@
 // HH編集画面（RFI情報・3bet情報・HH）
-import { state, uid, commit, findPlayer, useRate, POSITIONS, TB_POSITIONS, SITUATIONS, PF_ACTIONS } from '../store.js';
+import { state, uid, commit, findPlayer, useRate, POSITIONS, TB_POSITIONS, SITUATIONS, PF_ACTIONS, SIT_LABEL, PF_LABEL } from '../store.js';
 import { esc, fmtRatio, rateLabel } from '../format.js';
 import { cardHTML, sortCards, sortBoard } from '../cards.js';
-import { hhLineHTML, villainList, ACTION_TOKENS, NOTE_TOKENS, DIGIT_TOKENS, sanitizeAction, sanitizeNote, setKeyboard, kbdButtonHTML } from '../hh.js';
+import { hhLineHTML, villainList, ACTION_TOKENS, NOTE_TOKENS, DIGIT_TOKENS, sanitizeAction, sanitizeNote, setKeyboard, kbdButtonHTML, tokHTML } from '../hh.js';
 import { icon } from '../icons.js';
 import { openSheet, confirmDialog, toast } from '../ui.js';
 import { openCardPicker } from './cardPicker.js';
 import { hasSame } from '../dedup.js';
 import { swapHH } from '../hhSwap.js';
 import { openPlayerPick, openChoice } from './playerPick.js';
+import { infoButtonHTML } from './info.js';
 
 const KIND_LABEL = { rfi: 'RFI情報', coldcall: 'cc情報', threebet: '3bet情報', hh: 'HH' };
 const sameRate = (a, b) => a && b && +a.sb === +b.sb && +a.bb === +b.bb && +a.ante === +b.ante;
@@ -95,6 +96,7 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
         <header class="page-bar">
           <button class="ic" data-act="cancel" aria-label="キャンセル">${icon.close}</button>
           <h1>${title}<small class="page-sub">${esc(player.name)}</small></h1>
+          ${infoButtonHTML('', only === 'hh' || edit?.kind === 'hh' ? 'hh' : 'list')}
           <button class="btn btn-primary btn-sm" data-act="save">${edit ? '保存' : '追加'}</button>
         </header>
         <div class="page-body scroll"><div class="page-inner" id="hh-body"></div></div>`;
@@ -164,7 +166,7 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
           ${DIGIT_TOKENS.map((t) => `<button class="tok" data-tok="${esc(t)}">${esc(t)}</button>`).join('')}
         </div></div>
         <div class="tok-group"><div class="tok-title">備考</div><div class="tokens">
-          ${NOTE_TOKENS.map((t) => `<button class="tok" data-tok="${esc(t)}">${esc(t)}</button>`).join('')}
+          ${NOTE_TOKENS.map(tokHTML).join('')}
           <button class="tok tok-bs" data-tok="BS" aria-label="1文字消す">⌫</button>
         </div></div>`;
 
@@ -264,10 +266,10 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
                 <span class="field-label">シチュエーション</span>
                 <button class="check ${d.hh.multiway ? 'on' : ''}" data-act="multiway" role="checkbox" aria-checked="${d.hh.multiway}"><span class="pick-box">${icon.check}</span>マルチウェイ</button>
               </div>
-              ${seg('hh', 'situation', SITUATIONS)}
+              ${segL('hh', 'situation', SITUATIONS.map((v) => [v, SIT_LABEL[v] || v]))}
             </div>
             <div class="field"><span class="field-label">プレイヤーのポジション</span>${seg('hh', 'heroPos', POSITIONS)}</div>
-            <div class="field"><span class="field-label">PFアクション</span>${seg('hh', 'pfAction', PF_ACTIONS)}</div>
+            <div class="field"><span class="field-label">PFアクション</span>${segL('hh', 'pfAction', PF_ACTIONS.map((v) => [v, PF_LABEL[v] || v]))}</div>
             <div class="field"><span class="field-label">相手のポジション<small>（複数選択可）</small></span>
               <div class="seg seg-wrap">
                 ${POSITIONS.map((p) => `<button class="${d.hh.villainPos.includes(p) ? 'on' : ''}" data-act="pickm" data-v="${p}">${p}</button>`).join('')}

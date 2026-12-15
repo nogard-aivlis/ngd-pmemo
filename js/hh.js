@@ -12,7 +12,12 @@ export const villainList = (h) => {
 
 const BRACKETS = ['{', '}', '[', ']', '(', ')', '<', '>'];
 export const ACTION_TOKENS = ['x', 'b', 'c', 'r', 'f', 'AI', '-', ...BRACKETS];
-export const NOTE_TOKENS = ['F', 'T', 'R', '/', 'sn', 'st', 'mt', 'lt', 'r', 'c', 'x', 'b', 'f', ','];
+// /sn・/st・/mt・/lt は1回で「/」ごと入る（「/」だけのボタンは置かない。キーボードからは入力できる）
+// TOK_BR の位置で行を変える（画面の幅に関係なく、上の行 F〜/lt・下の行 r〜,）
+export const TOK_BR = '\n';
+export const NOTE_TOKENS = ['F', 'T', 'R', '/sn', '/st', '/mt', '/lt', TOK_BR, 'r', 'b', 'c', 'x', 'f', ','];
+/** 記号ボタン1つ分の HTML（TOK_BR は改行） */
+export const tokHTML = (t) => (t === TOK_BR ? '<span class="tok-br"></span>' : `<button class="tok" data-tok="${esc(t)}">${esc(t)}</button>`);
 export const DIGIT_TOKENS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '?'];
 // 入力できる文字
 // アクション欄・備考欄とも、アクション用・備考用のどちらの記号も入力できる

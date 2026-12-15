@@ -7,6 +7,7 @@ import { openRateForm } from './hhEditor.js';
 import { APP_VERSION } from '../version.js';
 import { downloadBackup, canShareFile, shareBackup, readBackup, applyBackup } from '../backup.js';
 import { backupDue, syncBackupNotice, setBackupNotify, notifySupported, BACKUP_DAYS } from '../backupAlert.js';
+import { infoButtonHTML } from './info.js';
 
 const up = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>';
 const down = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
@@ -19,6 +20,7 @@ function page(title, renderBody, onClick, onMount) {
         <header class="page-bar">
           <button class="ic" data-act="close" aria-label="戻る">${icon.back}</button>
           <h1>${title}</h1>
+          ${infoButtonHTML('', 'etc')}
         </header>
         <div class="page-body scroll"><div class="page-inner" id="sys-body"></div></div>`;
       const body = el.querySelector('#sys-body');

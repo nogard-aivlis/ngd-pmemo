@@ -6,6 +6,9 @@ export const POSITIONS = ['EP', 'MP', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
 export const TB_POSITIONS = ['IP', 'OOP', 'bvb'];
 export const SITUATIONS = ['SRP', '3BP', '4BP+', 'iso', 'L'];
 export const PF_ACTIONS = ['o', 'c'];
+// HH 入力ボタンの表記（保存する値・HH の表示は L / o / c のまま）
+export const SIT_LABEL = { L: 'Limp' };
+export const PF_LABEL = { o: 'オリジナル', c: 'コーラー' };
 
 /*
  データ構造
@@ -30,7 +33,7 @@ export const PF_ACTIONS = ['o', 'c'];
    rates:        [{ id, sb, bb, ante }],
    defaultRateId,
    history:      [{ day:'YYYY-MM-DD', playerId, at }],  // 同じ日・同じ人は1件
-   settings: { dayStartHour, seatedOnly, sort:'abc'|'updated', tagFilter:[tagId...], lastBackupAt, backupNotify,
+   settings: { dayStartHour, tagFilter:[tagId...], lastBackupAt, backupNotify,
                rangeView:'flat'|'step'|'tilt'（統合レンジ表の表示：平面・段差・斜め） }
    lastBackupAt：最後に「共有して保存」した時刻（ダウンロードは数えない）
  }
@@ -47,7 +50,7 @@ export function defaultState() {
     rates: [{ id: 'r_default', sb: 100, bb: 200, ante: 0 }],
     defaultRateId: 'r_default',
     history: [],
-    settings: { dayStartHour: 5, seatedOnly: false, sort: 'abc', tagFilter: [], lastBackupAt: null, backupNotify: false, rangeView: 'flat' },
+    settings: { dayStartHour: 5, tagFilter: [], lastBackupAt: null, backupNotify: false, rangeView: 'flat' },
   };
 }
 
@@ -94,6 +97,9 @@ async function writeDB(value) {
 export function migrate(raw) {
   const d = defaultState();
   const s = { ...d, ...raw, settings: { ...d.settings, ...(raw?.settings || {}) } };
+  // v38 で廃止した表示設定（同卓者のみ表示・並び替え）。古いデータ・バックアップに残っていても消す
+  delete s.settings.seatedOnly;
+  delete s.settings.sort;
   s.players = (s.players || []).map((p) => ({
     affiliationIds: [], tagIds: [], traits: ['', '', ''], appearance: '', memo: '',
     seatedDay: null, rfi: [], coldcall: [], threebet: [], hh: [], ranges: {}, createdAt: null, updatedAt: null,

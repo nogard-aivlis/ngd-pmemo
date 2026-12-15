@@ -1,15 +1,16 @@
 // HHの自動入力（時系列順に1画面ずつ入力していく）
 // 前半：シチュエーション〜レート・オープン額／後半：ボードとアクション（フロップ〜リバー）
-import { state, findPlayer, commit, uid, useRate, POSITIONS, SITUATIONS, PF_ACTIONS } from '../store.js';
+import { state, findPlayer, commit, uid, useRate, POSITIONS, SITUATIONS, PF_ACTIONS, SIT_LABEL, PF_LABEL } from '../store.js';
 import { esc, rateLabel } from '../format.js';
 import { icon } from '../icons.js';
 import { openSheet, confirmDialog, toast } from '../ui.js';
-import { hhLineHTML, ACTION_TOKENS, NOTE_TOKENS, DIGIT_TOKENS, sanitizeAction, sanitizeNote, setKeyboard, kbdButtonHTML } from '../hh.js';
+import { hhLineHTML, ACTION_TOKENS, NOTE_TOKENS, DIGIT_TOKENS, sanitizeAction, sanitizeNote, setKeyboard, kbdButtonHTML, tokHTML } from '../hh.js';
 import { openRateForm } from './hhEditor.js';
 import { hasSame } from '../dedup.js';
 import { orderInfo, seatList, preflopPot, runHand, actionString } from '../hhEngine.js';
 import { RANKS, SUITS, cardHTML, sortBoard, sortCards } from '../cards.js';
 import { numpadHTML, numpadPress } from '../numpad.js';
+import { infoButtonHTML } from './info.js';
 
 const sameRate = (a, b) => a && b && +a.sb === +b.sb && +a.bb === +b.bb && +a.ante === +b.ante;
 const defaultRate = () => {
@@ -66,7 +67,7 @@ export function openHHAuto({ playerId } = {}) {
     sit: {
       q: 'シチュエーション',
       // 下の方が押しやすいので、よく使うものほど下に置く
-      body: () => `<div class="auto-list">${SIT_ORDER.map((v) => `<button class="auto-opt ${d.situation === v ? 'on' : ''}" data-act="sit" data-v="${v}">${v}</button>`).join('')}</div>`,
+      body: () => `<div class="auto-list">${SIT_ORDER.map((v) => `<button class="auto-opt ${d.situation === v ? 'on' : ''}" data-act="sit" data-v="${v}">${SIT_LABEL[v] || v}</button>`).join('')}</div>`,
       ok: () => !!d.situation,
       noNext: true,
       next: () => 'hero',
@@ -76,7 +77,7 @@ export function openHHAuto({ playerId } = {}) {
       sub: () => `${esc(player.name)}　両方選ぶと次へ進みます`,
       body: () => `
         <div class="auto-sub">ポジション</div>${big('hero', POSITIONS, (v) => d.heroPos === v)}
-        <div class="auto-sub">PFアクション</div><div class="auto-grid auto-grid-2">${PF_ACTIONS.map((v) => `<button class="auto-opt ${d.pfAction === v ? 'on' : ''}" data-act="pf" data-v="${v}">${v}</button>`).join('')}</div>`,
+        <div class="auto-sub">PFアクション</div><div class="auto-grid auto-grid-2">${PF_ACTIONS.map((v) => `<button class="auto-opt ${d.pfAction === v ? 'on' : ''}" data-act="pf" data-v="${v}">${PF_LABEL[v] || v}</button>`).join('')}</div>`,
       ok: () => !!(d.heroPos && d.pfAction),
       next: () => 'vil',
     },
@@ -264,7 +265,7 @@ export function openHHAuto({ playerId } = {}) {
   const tokenRow = (title, tokens, extra) => `
     <div class="tok-group"><div class="tok-title">${title}</div>
     <div class="tokens">
-      ${tokens.map((t) => `<button class="tok" data-tok="${esc(t)}">${esc(t)}</button>`).join('')}
+      ${tokens.map(tokHTML).join('')}
       ${extra === 'none' ? '' : extra === 'arrows'
         ? `<span class="tok-arrows"><button class="tok tok-arrow" data-tok="LEFT" aria-label="カーソルを左へ">◀</button><button class="tok tok-arrow" data-tok="RIGHT" aria-label="カーソルを右へ">▶</button></span>`
         : `<button class="tok tok-bs" data-tok="BS" aria-label="1文字消す">⌫</button>`}
@@ -324,6 +325,7 @@ export function openHHAuto({ playerId } = {}) {
         <header class="auto-bar">
           <button class="auto-nav" data-act="back" aria-label="前の画面に戻る">${icon.back}<span>戻る</span></button>
           <div class="auto-title">HH 自動入力<small>${esc(player.name)}</small></div>
+          ${infoButtonHTML('', 'hh')}
           <button class="auto-nav auto-quit" data-act="quit" aria-label="入力を破棄して終了"><span>破棄</span>${icon.close}</button>
         </header>
         <div class="auto-summary" id="auto-summary"></div>

@@ -4,6 +4,7 @@ import { esc, groupByRatio, groupRFI, splitByRate, rfiRatio, tbRatio, dayLabel, 
 import { comboHandHTML } from '../cards.js';
 import { icon } from '../icons.js';
 import { backupDue } from '../backupAlert.js';
+import { infoButtonHTML } from './info.js';
 
 const collator = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' });
 
@@ -19,7 +20,7 @@ export function tabsList() {
 
 export function filtersActive() {
   const s = state.settings;
-  return s.seatedOnly || s.tagFilter.length > 0;
+  return s.tagFilter.length > 0;
 }
 
 /** タブ＋表示設定を適用したプレイヤー */
@@ -31,12 +32,10 @@ export function visiblePlayers(tab) {
     const id = tab.slice(4);
     list = list.filter((p) => p.affiliationIds.includes(id));
   }
-  if (s.seatedOnly) list = list.filter(isSeated);
   if (s.tagFilter.length) list = list.filter((p) => p.tagIds.some((t) => s.tagFilter.includes(t)));
   list = [...list];
-  // 更新順タブ：並び替えの設定に関係なく、最終更新の新しい順（更新日時がないものは一番下）
+  // 更新順タブ：最終更新の新しい順（更新日時がないものは一番下）。ほかのタブは名前順
   if (tab === 'recent') list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0) || collator.compare(a.name, b.name));
-  else if (s.sort === 'updated') list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   else list.sort((a, b) => collator.compare(a.name, b.name));
   return list;
 }
@@ -195,6 +194,7 @@ export function listPaneHTML(ui) {
   return `
     <header class="topbar">
       <h1>Players</h1>
+      ${infoButtonHTML()}
       <button class="ic ${filtersActive() ? 'has-dot' : ''}" data-act="filter" aria-label="表示設定">${icon.sliders}</button>
       <button class="ic ${backupDue() ? 'has-alert' : ''}" data-act="system" aria-label="システム">${icon.gear}</button>
     </header>

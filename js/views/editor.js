@@ -4,6 +4,7 @@ import { esc } from '../format.js';
 import { icon } from '../icons.js';
 import { openSheet, confirmDialog, toast } from '../ui.js';
 import { openPicker } from './picker.js';
+import { infoButtonHTML } from './info.js';
 
 /**
  * playerId: 編集するプレイヤー（null なら新規）
@@ -48,6 +49,7 @@ export function openEditor({ playerId = null, presetAffId = null, onSaved } = {}
         <header class="page-bar">
           <button class="ic" data-act="cancel" aria-label="キャンセル">${icon.close}</button>
           <h1>${src ? 'プレイヤー編集' : '新規プレイヤー'}</h1>
+          ${infoButtonHTML()}
           <button class="btn btn-primary btn-sm" data-act="save">保存</button>
         </header>
         <div class="page-body scroll">

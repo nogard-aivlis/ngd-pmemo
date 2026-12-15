@@ -6,6 +6,7 @@ import { openSheet } from '../ui.js';
 import { SCENES, rangeKey, hasRange, ACT_BITS, CELLS, ALL_POS, posColors, combinedCells, effectiveCells } from '../range.js';
 import { rangeMarks } from '../rangeData.js';
 import { openRange } from './rangeEditor.js';
+import { infoButtonHTML } from './info.js';
 
 // 表と同じ色（CSS の --act-r / --act-c / --act-f）
 const actColors = () => { const cs = getComputedStyle(document.documentElement); return ['--act-r', '--act-c', '--act-f'].map((v) => cs.getPropertyValue(v).trim()); };
@@ -40,6 +41,7 @@ export function openRangeList({ playerId }) {
           <header class="page-bar">
             <button class="ic" data-act="close" aria-label="閉じる">${icon.close}</button>
             <h1>レンジ表の一覧<small class="page-sub">${esc(p.name)}</small></h1>
+            ${infoButtonHTML('', 'range')}
           </header>
           <div class="page-body scroll">
             <div class="rg-wrap">

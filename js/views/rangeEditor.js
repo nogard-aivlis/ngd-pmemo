@@ -7,6 +7,7 @@ import { openSheet, confirmDialog, toast } from '../ui.js';
 import { rangeImageBlob } from '../rangeImage.js';
 import { rangeMarks, markLegend, symbolSVG } from '../rangeData.js';
 import { ACTS, SCENES, sceneOf, rangeKey, handName, getCells, saveCells, actionPercents, ACT_BITS, CELLS, combos, topCells, ALL_POS, posColors, combinedCells, LIGHT_POS_COLORS, inheritedCells, mergeCell, hasCascade } from '../range.js';
+import { infoButtonHTML } from './info.js';
 
 const ACT_CLASS = ['a-r', 'a-c', 'a-f']; // レイズ系・コール系・フォールド
 const ACT_COLOR = ['var(--act-r)', 'var(--act-c)', 'var(--act-f)'];
@@ -147,6 +148,7 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
           <header class="page-bar">
             <button class="ic" data-act="close" aria-label="閉じる">${icon.close}</button>
             <h1>レンジ表<small class="page-sub">${esc(p.name)}</small></h1>
+            ${infoButtonHTML('', 'range')}
             <button class="btn btn-sm rg-save" data-act="save-img">${icon.share}<span>画像で共有</span></button>
           </header>
           <div class="page-body scroll">

@@ -707,3 +707,26 @@ label.sys-row:active { background: var(--surface2); }
 /* 斜め：段差の表を傾けて見下ろす（上の余白は JS で詰める） */
 .rg-grid.rg-v-tilt { transform: perspective(900px) rotateX(28deg); transform-origin: 50% 100%; }
 .rg-v-tilt .rg-cell { border-radius: 2px; }
+
+/* ---------- HH 記号ボタンの改行（v38） ---------- */
+.tok-br { flex-basis: 100%; height: 0; }
+/* 改行は高さ0の行になり、行の間隔が2回入るので半分にする（合わせて4px） */
+.tokens:has(> .tok-br) { row-gap: 2px; }
+
+/* ---------- インフォメーション（v38） ---------- */
+.info-tabs { padding-top: 8px; }
+.info-sec { margin-bottom: 18px; }
+.info-sec h2 { margin: 0 0 8px; padding: 4px 10px; font-size: 13px; font-weight: 700; background: #2a313c; border-radius: 6px; }
+.info-dl { display: grid; grid-template-columns: 7.5em 1fr; gap: 6px 12px; margin: 0; padding: 0 4px; font-size: 13px; line-height: 1.5; }
+.info-dl dt { font-weight: 700; overflow-wrap: anywhere; }
+.info-dl dd { margin: 0; color: #c3cad4; }
+.info-p, .info-ul { margin: 0; padding: 0 4px; font-size: 13px; line-height: 1.6; color: #c3cad4; }
+.info-ul { padding-left: 20px; }
+.info-ul li + li { margin-top: 4px; }
+.info-ex { margin: 0 0 6px; padding: 6px 10px; font-family: ui-monospace, "Roboto Mono", monospace; font-size: 12px; background: var(--surface2); border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; white-space: nowrap; }
+.info-tbd { color: #e8a33d; }
+.info-k-box { display: inline-block; padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; font-size: 11px; }
+.info-sw { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; vertical-align: -1px; }
+.info-ico-hh { pointer-events: none; box-shadow: 3px -2px 0 -1px var(--bg, #101317), 3px -2px 0 0 #8b95a4; margin-top: 3px; }
+.info-ico { display: inline-grid; place-items: center; color: var(--muted); }
+.info-ico svg { width: 17px; height: 17px; }
