@@ -1,6 +1,6 @@
 // レンジ表の画面（プレイヤーごと・場面ごと）
 // ペンを選んでマスをタップ／なぞって塗る。変更はすぐ保存（ひとつ戻すで取り消せる）
-import { findPlayer } from '../store.js';
+import { findPlayer, state, commit } from '../store.js';
 import { esc } from '../format.js';
 import { icon } from '../icons.js';
 import { openSheet, confirmDialog, toast } from '../ui.js';
@@ -12,6 +12,10 @@ const ACT_CLASS = ['a-r', 'a-c', 'a-f']; // レイズ系・コール系・フォ
 const ACT_COLOR = ['var(--act-r)', 'var(--act-c)', 'var(--act-f)'];
 const ACT_DIM = ['var(--act-r-dim)', 'var(--act-c-dim)', 'var(--act-f-dim)']; // 前のポジションから来たアクション（暗くする）
 const HISTORY_MAX = 50;
+// 統合の表示：平面・段差（早いポジションほど高い）・斜め（段差を斜めから見下ろす）。選んだ表示は設定に保存
+const VIEWS = [{ id: 'flat', label: '平面' }, { id: 'step', label: '段差' }, { id: 'tilt', label: '斜め' }];
+const VIEW_SCENES = new Set(['rfi', 'cc', '3cc']); // 切り替えがあるのはこの場面の統合だけ（ほかは常に平面）
+const savedView = () => (VIEWS.some((x) => x.id === state.settings.rangeView) ? state.settings.rangeView : 'flat');
 
 /** マスの背景：アクションが複数なら左から順に縦に塗り分け。dim のビットは暗い色（前のポジションから来た分） */
 export function cellBackground(v, dim = 0) {
@@ -30,6 +34,8 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
   let ps = pos === ALL_POS || sc.pos.some((x) => x.id === pos) ? pos : sc.pos[0].id;
   let pen = 0; // 0..2 = アクション、3 = 消す
   const isAll = () => ps === ALL_POS; // 統合タブ（全ポジションを重ねて見るだけ）
+  const hasView = () => isAll() && VIEW_SCENES.has(sc.id); // 表示の切り替えがある
+  const curView = () => (hasView() ? savedView() : 'flat');
   const tabs = () => [{ id: ALL_POS, label: '統合' }, ...sc.pos];
   const posLabel = () => tabs().find((x) => x.id === ps).label;
   const loadCells = () => (isAll() ? Array(CELLS).fill('0') : getCells(p, rangeKey(sc.id, ps)).split(''));
@@ -122,9 +128,19 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
     return ACTS.map((a, k) => `<span class="rg-pc ${ACT_CLASS[k]}"><i></i>${esc(a)} <b>${pc[k].toFixed(1)}%</b></span>`).join('');
   };
 
+  // 斜め：表を傾けると上に余白ができるので、その分を詰める（画面の幅が変わったときも）
+  function fitTilt() {
+    const grid = document.getElementById('rg-grid');
+    if (!grid) return;
+    grid.style.marginTop = '';
+    if (!grid.classList.contains('rg-v-tilt')) return;
+    const h = grid.offsetHeight, r = grid.getBoundingClientRect().height;
+    grid.style.marginTop = `${-(h - r)}px`;
+  }
+
   openSheet({
     kind: 'page',
-    onClose: () => onClose?.(),
+    onClose: () => { window.removeEventListener('resize', fitTilt); onClose?.(); },
     render(el, close) {
       const draw = () => {
         el.innerHTML = `
@@ -138,9 +154,10 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
               <div class="rg-scenes">${SCENES.map((s) => `<button class="rg-scene ${s.id === sc.id ? 'on' : ''}" data-act="scene" data-v="${s.id}">${esc(s.label)}</button>`).join('')}</div>
               <div class="rg-tabs">${tabs().map((x) => `<button class="rg-tab ${x.id === ALL_POS ? 'rg-tab-all' : ''} ${x.id === ps ? 'on' : ''}" data-act="pos" data-v="${x.id}">${esc(x.label)}</button>`).join('')}</div>
               <div class="rg-pcs" id="rg-pcs">${percentsHTML()}</div>
+              ${hasView() ? `<div class="rg-view"><span>表示</span><span class="rg-view-seg">${VIEWS.map((x) => `<button class="${x.id === curView() ? 'on' : ''}" data-act="view" data-v="${x.id}">${x.label}</button>`).join('')}</span></div>` : ''}
               ${isAll() ? `<div class="rg-poslg">${posColors(sc).map((x) => `<span><i style="background:${x.color}"></i>${esc(x.label)}</span>`).join('')}</div>` : ''}
               ${legendHTML()}
-              <div class="rg-grid" id="rg-grid">
+              <div class="rg-grid ${isAll() ? `rg-v-${curView()}` : ''}" id="rg-grid" ${isAll() ? `style="--n:${posColors(sc).length}"` : ''}>
                 ${(() => {
                   const list = shownMarks();
                   if (isAll()) {
@@ -148,7 +165,9 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
                     const { owner } = combo();
                     return owner.map((k, i) => {
                       const col = k >= 0 ? pcs[k].color : '';
-                      return `<div class="rg-cell ${k >= 0 ? 'is-set' : ''} ${LIGHT_POS_COLORS.has(col) ? 'is-light' : ''}" data-i="${i}" style="background:${col}"><span>${handName(i)}</span>${cellMarksHTML(i, list)}</div>`;
+                      // --h：高さ（一番早いポジションが最大、塗りなしは0）、--c：側面の色のもと
+                      const hc = `--h:${k >= 0 ? pcs.length - k : 0};--c:${col || '#222832'}`;
+                      return `<div class="rg-cell ${k >= 0 ? 'is-set' : ''} ${LIGHT_POS_COLORS.has(col) ? 'is-light' : ''}" data-i="${i}" style="background:${col};${hc}"><span>${handName(i)}</span>${cellMarksHTML(i, list)}</div>`;
                     }).join('');
                   }
                   return cells.map((_, i) => `<div class="rg-cell ${cellClass(i)}" data-i="${i}" style="background:${cellBackground(effAt(i), dimAt(i))}"><span>${handName(i)}</span>${cellMarksHTML(i, list)}</div>`).join('');
@@ -159,7 +178,7 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
               <div class="rg-pens rg-cmodes">
                 ${[0, 1].map((k) => `<button class="rg-pen ${ACT_CLASS[k]} ${cMode === k ? 'on' : ''}" data-act="cmode" data-v="${k}"><i></i>${ACTS[k]}</button>`).join('')}
               </div>
-              <p class="hint rg-hint">統合は、${esc(sc.label)} の各ポジションの表を重ねたものです（見るだけ。直すときは各ポジションのタブで）。マスの色は、そのアクションが入っている一番早いポジションの色です。マスをタップすると、ポジションごとのアクションと記録が見られます。</p>` : `
+              <p class="hint rg-hint">統合は、${esc(sc.label)} の各ポジションの表を重ねたものです（見るだけ。直すときは各ポジションのタブで）。マスの色は、そのアクションが入っている一番早いポジションの色です。マスをタップすると、ポジションごとのアクションと記録が見られます。${hasView() ? '「表示」で、平面・段差（早いポジションほど高い）・斜めを切り替えられます（画像も今の表示で作ります）。' : ''}</p>` : `
               <div class="rg-pens">
                 ${ACTS.map((a, k) => `<button class="rg-pen ${ACT_CLASS[k]} ${pen === k ? 'on' : ''}" data-act="pen" data-v="${k}"><i></i>${esc(a)}</button>`).join('')}
                 <button class="rg-pen rg-erase ${pen === 3 ? 'on' : ''}" data-act="pen" data-v="3">消す</button>
@@ -174,7 +193,9 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
             </div>
           </div>`;
         bindGrid();
+        fitTilt();
       };
+      window.addEventListener('resize', fitTilt);
 
       let slBase = null; // スライダーを動かし始めたときの状態
       const key = () => rangeKey(sc.id, ps);
@@ -304,6 +325,9 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
                 legend: pcs.map((x) => ({ color: x.color, label: x.label })),
                 fills: owner.map((k) => (k >= 0 ? [pcs[k].color] : [])),
                 dark: LIGHT_POS_COLORS,
+                view: curView(),
+                heights: owner.map((k) => (k >= 0 ? pcs.length - k : 0)),
+                levels: pcs.length,
               };
             } else {
               const ev = effCells(); // 前のポジションから来た分も含めた実際のレンジ（画像では同じ色）
@@ -338,6 +362,10 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
           }
           case 'pen': pen = Number(v); break;
           case 'cmode': cMode = Number(v); break;
+          case 'view':
+            if (v === curView()) return;
+            state.settings.rangeView = v; commit();
+            break;
           case 'mf': markFilter = v; break;
           case 'detail-close': {
             const d = el.querySelector('#rg-detail'); d.hidden = true; d.innerHTML = '';

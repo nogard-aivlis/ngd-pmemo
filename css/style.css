@@ -695,3 +695,15 @@ label.sys-row:active { background: var(--surface2); }
 /* レンジ表：前のポジションから来たアクション（色は同じで明るさを落とす。自分で塗ったマスと明るさで区別） */
 :root { --act-r-dim: color-mix(in srgb, var(--act-r) 42%, #101317); --act-c-dim: color-mix(in srgb, var(--act-c) 42%, #101317); --act-f-dim: color-mix(in srgb, var(--act-f) 42%, #101317); }
 .rg-cell.is-inh span { color: #c3cad4; }
+/* 統合レンジ表の表示切り替え（平面・段差・斜め） */
+.rg-view { display: flex; align-items: center; gap: 8px; margin: 0 2px 8px; font-size: 12px; color: #9aa3af; }
+.rg-view-seg { display: inline-flex; background: var(--surface2); border-radius: 9px; padding: 3px; gap: 2px; }
+.rg-view-seg button { border: 0; background: transparent; color: #c3cad4; font: inherit; font-size: 13px; font-weight: 700; padding: 5px 14px; border-radius: 7px; }
+.rg-view-seg button.on { background: var(--text); color: #101317; }
+/* 段差：高いマス（早いポジション）ほど上にずれて、下に暗い厚みが見える。1段 2.2px */
+.rg-grid.rg-v-step, .rg-grid.rg-v-tilt { gap: 3px; padding-top: calc(var(--n) * 2.2px + 4px); }
+.rg-v-step .rg-cell, .rg-v-tilt .rg-cell { transform: translateY(calc(var(--h) * -2.2px));
+  box-shadow: 0 calc(var(--h) * 2.2px) 0 color-mix(in srgb, var(--c) 45%, #000), 0 calc(var(--h) * 2.2px + 1px) 2px rgba(0, 0, 0, .7); }
+/* 斜め：段差の表を傾けて見下ろす（上の余白は JS で詰める） */
+.rg-grid.rg-v-tilt { transform: perspective(900px) rotateX(28deg); transform-origin: 50% 100%; }
+.rg-v-tilt .rg-cell { border-radius: 2px; }

@@ -5,8 +5,9 @@ import { CELLS, handName } from './range.js';
  * title: 'RFI'、pos: 'CO' / '統合'、sub: 見出しの後ろに小さく（統合の 'raise' など）
  * legend: [{ color, label, value }]（value は '27.9%' など。なくてもよい）
  * fills: 169個の [色...]（空ならそのマスは未設定）、dark: 文字を黒にする色の Set
+ * view: 'flat' 平面 / 'step' 段差 / 'tilt' 斜め（統合の表示）。heights: 169個の高さ（0=塗りなし）、levels: 一番高い段
  */
-export function rangeImageBlob({ title, pos, sub = '', legend, fills, dark = new Set() }) {
+export function rangeImageBlob({ title, pos, sub = '', legend, fills, dark = new Set(), view = 'flat', heights = null, levels = 0 }) {
   // レイアウトは横1080の座標で描き、OUT_W に縮小して出力（スマホで見るのに十分で、約160KBと軽い）
   const OUT_W = 720;
   const W = 1080, PAD = 44, GAP = 4;
@@ -28,9 +29,21 @@ export function rangeImageBlob({ title, pos, sub = '', legend, fills, dark = new
     rows[rows.length - 1].push(it); rowW += w;
   }
 
-  const cw = (W - PAD * 2 - GAP * 12) / 13;
+  const stepped = (view === 'step' || view === 'tilt') && heights;
+  const gap = stepped ? GAP * 1.5 : GAP;
+  const cw = (W - PAD * 2 - gap * 12) / 13;
   const gridTop = 158 + rows.length * 52;
-  const H = gridTop + cw * 13 + GAP * 12 + 70;
+  // 表の部分（段差のときは、上に一番高い段の分の余白）
+  const STEP = cw * 0.08; // 1段の高さ（画面の 2.2px と同じ比率）
+  const GW = W - PAD * 2;
+  const top0 = stepped ? levels * STEP + 8 : 0;
+  const GH = top0 + cw * 13 + gap * 12;
+  // 斜め：画面と同じ perspective(900px) rotateX(28deg)（下の辺を軸に傾ける）。距離は表の幅に合わせて換算
+  const TH = (28 * Math.PI) / 180, DIST = GW * (900 / 390);
+  const tiltScale = (y) => DIST / (DIST - y * Math.sin(TH)); // y：下の辺からの位置（上がマイナス）
+  const tiltY = (y) => y * Math.cos(TH) * tiltScale(y);
+  const shownH = view === 'tilt' && stepped ? -tiltY(-GH) : GH;
+  const H = gridTop + shownH + 70;
   const c = document.createElement('canvas');
   c.width = OUT_W; c.height = Math.round(H * S);
   const g = c.getContext('2d');
@@ -65,20 +78,55 @@ export function rangeImageBlob({ title, pos, sub = '', legend, fills, dark = new
     }
   });
 
-  // 表
-  g.textAlign = 'center'; g.textBaseline = 'middle';
+  // 表（別のキャンバスに描いてから、そのまま／傾けて貼る）
+  const gc = document.createElement('canvas');
+  gc.width = Math.round(GW * S); gc.height = Math.round(GH * S);
+  const t = gc.getContext('2d');
+  t.scale(S, S);
+  t.textAlign = 'center'; t.textBaseline = 'middle';
+  const shade = (hex) => { // 側面の色（元の色を 45% に暗く）
+    const n = parseInt(hex.slice(1), 16);
+    return `rgb(${[(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.round(v * 0.45)).join(',')})`;
+  };
   for (let i = 0; i < CELLS; i++) {
-    const cx = PAD + (i % 13) * (cw + GAP), cy = gridTop + Math.floor(i / 13) * (cw + GAP);
     const cols = fills[i] || [];
-    g.save();
-    g.beginPath(); g.roundRect(cx, cy, cw, cw, 6); g.clip();
-    if (!cols.length) { g.fillStyle = '#222832'; g.fillRect(cx, cy, cw, cw); }
-    cols.forEach((col, j) => { g.fillStyle = col; g.fillRect(cx + (j * cw) / cols.length, cy, cw / cols.length + 0.5, cw); });
-    g.restore();
-    g.font = font(700, Math.round(cw * 0.33));
+    const lift = stepped ? (heights[i] || 0) * STEP : 0;
+    const cx = (i % 13) * (cw + gap), cy0 = top0 + Math.floor(i / 13) * (cw + gap);
+    const cy = cy0 - lift;
+    if (lift) { // 下に見える厚み（元の位置に暗い色）
+      t.fillStyle = 'rgba(0,0,0,.6)';
+      t.beginPath(); t.roundRect(cx, cy0 + 2, cw, cw, 6); t.fill();
+      t.fillStyle = cols.length ? shade(cols[0]) : '#111';
+      t.beginPath(); t.roundRect(cx, cy0, cw, cw, 6); t.fill();
+    }
+    t.save();
+    t.beginPath(); t.roundRect(cx, cy, cw, cw, 6); t.clip();
+    if (!cols.length) { t.fillStyle = '#222832'; t.fillRect(cx, cy, cw, cw); }
+    cols.forEach((col, j) => { t.fillStyle = col; t.fillRect(cx + (j * cw) / cols.length, cy, cw / cols.length + 0.5, cw); });
+    t.restore();
+    t.font = font(700, Math.round(cw * 0.33));
     // 影は付けない（画像が重くなるため）
-    g.fillStyle = !cols.length ? '#6f7886' : cols.length === 1 && dark.has(cols[0]) ? '#101317' : '#ffffff';
-    g.fillText(handName(i), cx + cw / 2, cy + cw / 2 + 1);
+    t.fillStyle = !cols.length ? '#6f7886' : cols.length === 1 && dark.has(cols[0]) ? '#101317' : '#ffffff';
+    t.fillText(handName(i), cx + cw / 2, cy + cw / 2 + 1);
+  }
+  if (view === 'tilt' && stepped) {
+    // 横1行ずつ、傾けたときの位置と幅で貼る（rotateX なので横の線は横のまま）
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.imageSmoothingQuality = 'high';
+    const base = (gridTop + shownH) * S, mid = (PAD + GW / 2) * S;
+    for (let r = 0; r < gc.height; r++) {
+      const y0 = (r - gc.height) / S, y1 = (r + 1 - gc.height) / S;
+      const sc = tiltScale(y0);
+      const dy0 = base + tiltY(y0) * S, dy1 = base + tiltY(y1) * S;
+      g.drawImage(gc, 0, r, gc.width, 1, mid - (gc.width * sc) / 2, dy0, gc.width * sc, Math.max(1, dy1 - dy0 + 0.5));
+    }
+    g.restore();
+  } else {
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.drawImage(gc, Math.round(PAD * S), Math.round(gridTop * S));
+    g.restore();
   }
 
   // フッター
