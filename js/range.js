@@ -82,6 +82,47 @@ export function cellOfCards(cards) {
 export const getCells = (player, key) => player.ranges?.[key]?.c || EMPTY;
 export const hasRange = (player, key) => /[1-7]/.test(getCells(player, key));
 
+// ---------- 前のポジションからの反映（表示だけ。保存するのは自分で塗った分だけ） ----------
+// RFI は EP → … → SB、cc は MP → … → BB の順に、raise・call を後ろのポジションへ引き継ぐ（fold は引き継がない）
+// 自分で raise を塗ったマスは自分の塗りで上書き。raise 以外（call・fold）なら、前から来たアクションと並べる
+const CASCADE_SCENES = new Set(['rfi', 'cc']);
+const PASS_BITS = 1 | 2; // 引き継ぐアクション（raise・call）
+export const hasCascade = (scId) => CASCADE_SCENES.has(scId);
+/** 自分の塗り own と、前から来たアクション inh を合わせた値 */
+export const mergeCell = (own, inh) => (own & 1 ? own : own | inh);
+/**
+ * 前のポジションから来るアクション（そのポジション自身の塗りは含まない）
+ * 戻り値 { bits: [169] 前から来るビット（raise・call）, src: [169] { ビット: 'EP' } どのポジションで塗られたか }
+ */
+export function inheritedCells(player, scId, posId) {
+  const sc = sceneOf(scId);
+  let bits = Array(CELLS).fill(0);
+  let src = Array.from({ length: CELLS }, () => ({}));
+  const k = sc ? sc.pos.findIndex((x) => x.id === posId) : -1;
+  if (!hasCascade(scId) || k <= 0) return { bits, src };
+  // 先頭のポジションから、1つ前のポジションまで順に重ねていく
+  for (let j = 0; j < k; j++) {
+    const label = sc.pos[j].label;
+    const mine = getCells(player, rangeKey(scId, sc.pos[j].id));
+    const nb = Array(CELLS).fill(0);
+    const ns = Array.from({ length: CELLS }, () => ({}));
+    for (let i = 0; i < CELLS; i++) {
+      const o = Number(mine[i]);
+      const v = mergeCell(o, bits[i]) & PASS_BITS;
+      ACT_BITS.forEach((b) => { if (v & b) ns[i][b] = o & b ? label : src[i][b]; });
+      nb[i] = v;
+    }
+    bits = nb; src = ns;
+  }
+  return { bits, src };
+}
+/** そのポジションの実際のレンジ（自分の塗り＋前から来た分）。[169] の数値 */
+export function effectiveCells(player, scId, posId) {
+  const own = getCells(player, rangeKey(scId, posId));
+  const { bits } = inheritedCells(player, scId, posId);
+  return bits.map((inh, i) => mergeCell(Number(own[i]), inh));
+}
+
 /** 保存（全部未設定なら削除）。プレイヤーの更新日時も更新する */
 export function saveCells(player, key, cells) {
   if (!player.ranges) player.ranges = {};

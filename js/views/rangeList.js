@@ -3,7 +3,7 @@ import { findPlayer } from '../store.js';
 import { esc } from '../format.js';
 import { icon } from '../icons.js';
 import { openSheet } from '../ui.js';
-import { SCENES, rangeKey, getCells, hasRange, ACT_BITS, CELLS, ALL_POS, posColors, combinedCells } from '../range.js';
+import { SCENES, rangeKey, hasRange, ACT_BITS, CELLS, ALL_POS, posColors, combinedCells, effectiveCells } from '../range.js';
 import { rangeMarks } from '../rangeData.js';
 import { openRange } from './rangeEditor.js';
 
@@ -56,12 +56,11 @@ export function openRangeList({ playerId }) {
                       </button>`;
                     })()}
                     ${sc.pos.map((x) => {
-                      const key = rangeKey(sc.id, x.id);
-                      const made = hasRange(p, key);
+                      const made = effectiveCells(p, sc.id, x.id).some((v) => v); // 前のポジションから来た分だけでも図を出す
                       const n = rangeMarks(p, sc.id, x.id).length;
                       return `<button class="rl-tile ${made ? 'is-made' : ''}" data-act="open-range" data-scene="${sc.id}" data-pos="${x.id}">
                         <span class="rl-pos">${esc(x.label)}</span>
-                        ${made ? `<canvas class="rl-thumb" data-key="${key}"></canvas>` : '<span class="rl-thumb rl-empty">未作成</span>'}
+                        ${made ? `<canvas class="rl-thumb" data-scene="${sc.id}" data-pos="${x.id}"></canvas>` : '<span class="rl-thumb rl-empty">未作成</span>'}
                         <span class="rl-n">${n ? `記録 ${n}` : '&nbsp;'}</span>
                       </button>`;
                     }).join('')}
@@ -70,7 +69,7 @@ export function openRangeList({ playerId }) {
               <p class="hint">作った表は小さな図で表示します。「記録」は、その表に重ねて表示できるハンドの数です。</p>
             </div>
           </div>`;
-        el.querySelectorAll('canvas.rl-thumb').forEach((c) => drawThumb(c, c.dataset.all ? allFills(p, SCENES.find((s) => s.id === c.dataset.all)) : actFills(getCells(p, c.dataset.key))));
+        el.querySelectorAll('canvas.rl-thumb').forEach((c) => drawThumb(c, c.dataset.all ? allFills(p, SCENES.find((s) => s.id === c.dataset.all)) : actFills(effectiveCells(p, c.dataset.scene, c.dataset.pos))));
       };
       el.addEventListener('click', (e) => {
         const b = e.target.closest('[data-act]');

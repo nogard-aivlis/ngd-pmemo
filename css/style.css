@@ -692,3 +692,6 @@ label.sys-row:active { background: var(--surface2); }
 .rl-tile-all { border-color: #4a5566; background: #232a34; }
 .rg-tab { flex: 1 1 0; min-width: 0; padding: 8px 2px; white-space: nowrap; }
 .rg-tab-all { flex: 1.3 1 0; }
+/* レンジ表：前のポジションから来たアクション（色は同じで明るさを落とす。自分で塗ったマスと明るさで区別） */
+:root { --act-r-dim: color-mix(in srgb, var(--act-r) 42%, #101317); --act-c-dim: color-mix(in srgb, var(--act-c) 42%, #101317); --act-f-dim: color-mix(in srgb, var(--act-f) 42%, #101317); }
+.rg-cell.is-inh span { color: #c3cad4; }

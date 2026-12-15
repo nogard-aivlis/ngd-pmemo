@@ -6,19 +6,21 @@ import { icon } from '../icons.js';
 import { openSheet, confirmDialog, toast } from '../ui.js';
 import { rangeImageBlob } from '../rangeImage.js';
 import { rangeMarks, markLegend, symbolSVG } from '../rangeData.js';
-import { ACTS, SCENES, sceneOf, rangeKey, handName, getCells, saveCells, actionPercents, ACT_BITS, CELLS, combos, topCells, ALL_POS, posColors, combinedCells, LIGHT_POS_COLORS } from '../range.js';
+import { ACTS, SCENES, sceneOf, rangeKey, handName, getCells, saveCells, actionPercents, ACT_BITS, CELLS, combos, topCells, ALL_POS, posColors, combinedCells, LIGHT_POS_COLORS, inheritedCells, mergeCell, hasCascade } from '../range.js';
 
 const ACT_CLASS = ['a-r', 'a-c', 'a-f']; // レイズ系・コール系・フォールド
 const ACT_COLOR = ['var(--act-r)', 'var(--act-c)', 'var(--act-f)'];
+const ACT_DIM = ['var(--act-r-dim)', 'var(--act-c-dim)', 'var(--act-f-dim)']; // 前のポジションから来たアクション（暗くする）
 const HISTORY_MAX = 50;
 
-/** マスの背景：アクションが複数なら左から順に縦に塗り分け */
-export function cellBackground(v) {
+/** マスの背景：アクションが複数なら左から順に縦に塗り分け。dim のビットは暗い色（前のポジションから来た分） */
+export function cellBackground(v, dim = 0) {
   const acts = ACT_BITS.map((b, k) => (v & b ? k : -1)).filter((k) => k >= 0);
   if (!acts.length) return '';
-  if (acts.length === 1) return ACT_COLOR[acts[0]];
+  const col = (k) => (dim & ACT_BITS[k] ? ACT_DIM[k] : ACT_COLOR[k]);
+  if (acts.length === 1) return col(acts[0]);
   const w = 100 / acts.length;
-  return `linear-gradient(90deg, ${acts.map((k, j) => `${ACT_COLOR[k]} ${j * w}% ${(j + 1) * w}%`).join(', ')})`;
+  return `linear-gradient(90deg, ${acts.map((k, j) => `${col(k)} ${j * w}% ${(j + 1) * w}%`).join(', ')})`;
 }
 
 export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null }) {
@@ -32,6 +34,13 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
   const posLabel = () => tabs().find((x) => x.id === ps).label;
   const loadCells = () => (isAll() ? Array(CELLS).fill('0') : getCells(p, rangeKey(sc.id, ps)).split(''));
   let cells = loadCells();
+  // 前のポジションから来るアクション（RFI・cc の2つ目以降のポジション。表示だけで保存しない）
+  const loadInh = () => (isAll() ? inheritedCells(p, '', '') : inheritedCells(p, sc.id, ps));
+  let inh = loadInh();
+  const hasInh = () => inh.bits.some((v) => v);
+  const effAt = (i) => mergeCell(Number(cells[i]), inh.bits[i]); // 実際の値（自分の塗り＋前から来た分）
+  const dimAt = (i) => effAt(i) & ~Number(cells[i]); // そのうち前から来た分
+  const effCells = () => cells.map((_, i) => effAt(i));
   let history = [];
   // 統合：raise / call の切り替え（0 / 1）と、マスごとの色（一番早いポジション）
   let cMode = 0;
@@ -61,8 +70,8 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
     </div>` : '');
   const md = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
   const detailHTML = (i) => {
-    const v = Number(cells[i]);
-    const acts = ACT_BITS.map((b, k) => (v & b ? ACTS[k] : null)).filter(Boolean);
+    const v = effAt(i), dv = dimAt(i);
+    const acts = ACT_BITS.map((b, k) => (v & b ? (dv & b ? `${ACTS[k]}（${esc(inh.src[i][b] || '')}から）` : ACTS[k]) : null)).filter(Boolean);
     // 統合：ポジションごとのアクション（例 EP raise ／ CO raise・call）
     const allRange = () => {
       const parts = posColors(sc).map((x) => {
@@ -85,6 +94,9 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
       ${rows ? `<ul class="rg-d-list">${rows}</ul>` : '<p class="rg-d-none">このハンドの記録はありません</p>'}`;
   };
 
+  // マスの class：塗ってある（is-set）、前から来た分だけ（is-inh）
+  const cellClass = (i) => { const v = effAt(i); return v ? `is-set ${Number(cells[i]) ? '' : 'is-inh'}` : ''; };
+
   // %スライダー：選んでいるペンのアクションを、強い順の上位（foldは下位）から塗る
   const penPercent = () => {
     if (pen > 2) return 0;
@@ -106,7 +118,7 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
       // 統合：どれかのポジションでそのアクションが入っている組み合わせの%（foldは出さない）
       return [0, 1].map((k) => `<span class="rg-pc ${ACT_CLASS[k]} ${cMode === k ? 'is-cur' : ''}"><i></i>${ACTS[k]} <b>${combinedCells(p, sc, ACT_BITS[k]).pct.toFixed(1)}%</b></span>`).join('');
     }
-    const pc = actionPercents(cells);
+    const pc = actionPercents(effCells());
     return ACTS.map((a, k) => `<span class="rg-pc ${ACT_CLASS[k]}"><i></i>${esc(a)} <b>${pc[k].toFixed(1)}%</b></span>`).join('');
   };
 
@@ -139,7 +151,7 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
                       return `<div class="rg-cell ${k >= 0 ? 'is-set' : ''} ${LIGHT_POS_COLORS.has(col) ? 'is-light' : ''}" data-i="${i}" style="background:${col}"><span>${handName(i)}</span>${cellMarksHTML(i, list)}</div>`;
                     }).join('');
                   }
-                  return cells.map((v, i) => `<div class="rg-cell ${v !== '0' ? 'is-set' : ''}" data-i="${i}" style="background:${cellBackground(Number(v))}"><span>${handName(i)}</span>${cellMarksHTML(i, list)}</div>`).join('');
+                  return cells.map((_, i) => `<div class="rg-cell ${cellClass(i)}" data-i="${i}" style="background:${cellBackground(effAt(i), dimAt(i))}"><span>${handName(i)}</span>${cellMarksHTML(i, list)}</div>`).join('');
                 })()}
               </div>
               <div class="rg-detail" id="rg-detail" hidden></div>
@@ -157,7 +169,8 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
                 <button class="btn" data-act="clear" ${cells.some((v) => v !== '0') ? '' : 'disabled'}>全部消す</button>
                 <button class="btn" data-act="undo" ${history.length ? '' : 'disabled'}>↶ ひとつ戻す</button>
               </div>
-              <p class="hint rg-hint">ペンを選んで、マスをタップするか、なぞって塗ります。マスを長押しすると、そのハンドの記録が見られます。スライダーでは、選んだアクションを強い順の上位から5%ずつ塗れます（foldは弱い順の下位から）。同じアクションのマスをもう一度なぞると外れます。1つのマスに複数のアクションを入れると、左から ${ACTS.map(esc).join('・')} の順に塗り分けます。</p>`}
+              <p class="hint rg-hint">ペンを選んで、マスをタップするか、なぞって塗ります。マスを長押しすると、そのハンドの記録が見られます。スライダーでは、選んだアクションを強い順の上位から5%ずつ塗れます（foldは弱い順の下位から）。同じアクションのマスをもう一度なぞると外れます。1つのマスに複数のアクションを入れると、左から ${ACTS.map(esc).join('・')} の順に塗り分けます。</p>
+              ${hasCascade(sc.id) && sc.pos[0].id !== ps ? `<p class="hint rg-hint">暗い色のマスは、前のポジションの raise・call です（${hasInh() ? '' : 'まだありません。'}表示だけで、この表には保存しません）。raise を塗るとそちらで上書き、call・fold を塗ると前のアクションと並べて表示します。</p>` : ''}`}
             </div>
           </div>`;
         bindGrid();
@@ -176,8 +189,9 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
       };
       const paintCell = (i) => {
         const c = el.querySelector(`.rg-cell[data-i="${i}"]`);
-        c.style.background = cellBackground(Number(cells[i]));
-        c.classList.toggle('is-set', cells[i] !== '0');
+        c.style.background = cellBackground(effAt(i), dimAt(i));
+        c.classList.toggle('is-set', effAt(i) !== 0);
+        c.classList.toggle('is-inh', effAt(i) !== 0 && cells[i] === '0');
       };
 
       // タップ：塗る／なぞる：通ったマスを塗る（最初のマスで「入れる／外す」を決める）／長押し：そのマスの記録を見る
@@ -272,11 +286,11 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
           case 'scene':
             if (v === sc.id) return;
             sc = sceneOf(v); if (!isAll()) ps = sc.pos[0].id; // 統合を見ていたら、次の場面も統合で
-            cells = loadCells(); history = []; loadMarks();
+            cells = loadCells(); inh = loadInh(); history = []; loadMarks();
             break;
           case 'pos':
             if (v === ps) return;
-            ps = v; cells = loadCells(); history = []; loadMarks();
+            ps = v; cells = loadCells(); inh = loadInh(); history = []; loadMarks();
             break;
           case 'save-img': {
             const cs = getComputedStyle(document.documentElement);
@@ -292,10 +306,11 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
                 dark: LIGHT_POS_COLORS,
               };
             } else {
-              const pc = actionPercents(cells);
+              const ev = effCells(); // 前のポジションから来た分も含めた実際のレンジ（画像では同じ色）
+              const pc = actionPercents(ev);
               opt = {
                 legend: ACTS.map((a, k) => ({ color: actCol[k], label: a, value: `${pc[k].toFixed(1)}%` })),
-                fills: cells.map((v) => ACT_BITS.map((b, k) => (Number(v) & b ? actCol[k] : null)).filter(Boolean)),
+                fills: ev.map((v) => ACT_BITS.map((b, k) => (v & b ? actCol[k] : null)).filter(Boolean)),
               };
             }
             const blob = await rangeImageBlob({ title: sc.label, pos: posLabel(), ...opt });
