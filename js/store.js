@@ -3,7 +3,31 @@
 
 export const HISTORY_DAYS = 90;
 export const POSITIONS = ['EP', 'MP', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
-export const TB_POSITIONS = ['IP', 'OOP', 'bvb'];
+// フロップ以降のアクション順（先に動く＝OOP 側）。3bet の IP / OOP を席から決めるのに使う
+const POST_ORDER = ['SB', 'BB', 'EP', 'MP', 'LJ', 'HJ', 'CO', 'BTN'];
+/**
+ * 相手（先にアクションした人）と自分の席の組み合わせとして、ありうるか（cc・3cc・3bet の入力で使う）
+ * 相手は自分より前の席だけ。EP は複数の席を指すので EP 同士はあり。BB は誰よりも後なので相手にはならない
+ */
+export function seatOk(hero, vil) {
+  if (vil === 'BB') return false;
+  if (!hero || !vil) return true;
+  if (hero === 'EP' && vil === 'EP') return true;
+  return POSITIONS.indexOf(vil) < POSITIONS.indexOf(hero);
+}
+/**
+ * 3bet の記録の IP / OOP / bvb（表示用）。席から決める
+ * BB が SB に 3bet → bvb。それ以外はフロップ以降のアクション順で、後なら IP・先なら OOP（EP 同士は 3bet した側が後なので IP）
+ * 相手の席がないとき：SB → OOP、BB → 'BB'（OOP か bvb か決まらない）、それ以外 → IP
+ * 席がない古い記録（v39 までの IP / OOP）は side をそのまま出す
+ */
+export function tbSide(e) {
+  const h = e.position, v = e.villainPos;
+  if (!POST_ORDER.includes(h)) return e.side || null;
+  if (h === 'BB' && v === 'SB') return 'bvb';
+  if (POST_ORDER.includes(v)) return h === v || POST_ORDER.indexOf(h) > POST_ORDER.indexOf(v) ? 'IP' : 'OOP';
+  return h === 'SB' ? 'OOP' : h === 'BB' ? 'BB' : 'IP';
+}
 export const SITUATIONS = ['SRP', '3BP', '4BP+', 'iso', 'L'];
 export const PF_ACTIONS = ['o', 'c'];
 // HH 入力ボタンの表記（保存する値・HH の表示は L / o / c のまま）
@@ -23,7 +47,9 @@ export const PF_LABEL = { o: 'オリジナル', c: 'コーラー' };
      seatedDay: 'YYYY-MM-DD' | null,   // 同卓ONにした営業日。今日の営業日と一致すればON
      rfi:      [{ id, position, amount, cards:[], rate:{sb,bb,ante}, at }],
      coldcall: [{ id, position, villainPos, amount, three, cards:[], rate:{sb,bb,ante}, at }],  // cc：amount は相手のオープン額。three=true なら3cc（amount は相手の3bet額）
-     threebet: [{ id, position, openAmount, amount, cc, cards:[], rate:{sb,bb,ante}, at }],  // cc: コール人数(0-9)
+     threebet: [{ id, position, villainPos, openAmount, amount, cc, cards:[], rate:{sb,bb,ante}, at, side? }],
+               // position：3bet した自分の席、villainPos：オープンした相手の席（どちらも任意）。cc: コール人数(0-9。1以上は sqz)
+               // side：v39 までの IP / OOP の記録で席が分からないものだけ持つ（表示用。席を選んで保存すると消える）
      tbView: 'ratio' | 'amount',   // 一覧の3bet表示（倍率／額）。未設定は倍率
      hh:       [{ id, situation, multiway, heroPos, pfAction, villainPos:[...], board:[], cards:[], action, note, at }],
      createdAt, updatedAt
@@ -105,7 +131,17 @@ export function migrate(raw) {
     seatedDay: null, rfi: [], coldcall: [], threebet: [], hh: [], ranges: {}, createdAt: null, updatedAt: null,
     ...p,
   }));
-  s.players.forEach((p) => p.threebet.forEach((e) => { if (e.cc == null) e.cc = 0; }));
+  s.players.forEach((p) => p.threebet.forEach((e) => {
+    if (e.cc == null) e.cc = 0;
+    // v40：3bet のポジションを IP / OOP / bvb から席に変更。bvb は BB が SB に 3bet したときだけなので席に直せる
+    if (e.position === 'bvb') { e.position = 'BB'; e.villainPos = 'SB'; }
+    else if (e.position === 'IP' || e.position === 'OOP') { e.side = e.position; e.position = null; }
+    if (e.villainPos === undefined) e.villainPos = null;
+  }));
+  // v40：レンジ表の cc・3cc・3bet・sqz を vsRFI に統合。古い表は削除する（ユーザー指定。互換性よりバグを出さないことを優先）
+  s.players.forEach((p) => {
+    for (const k of Object.keys(p.ranges || {})) if (/^(cc|3cc|3bet|sq):/.test(k)) delete p.ranges[k];
+  });
   s.players.forEach((p) => p.hh.forEach((h) => {
     if (!Array.isArray(h.villainPos)) h.villainPos = h.villainPos ? [h.villainPos] : [];
     if (h.multiway == null) h.multiway = false;

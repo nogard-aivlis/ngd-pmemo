@@ -15,7 +15,7 @@ const ACT_DIM = ['var(--act-r-dim)', 'var(--act-c-dim)', 'var(--act-f-dim)']; //
 const HISTORY_MAX = 50;
 // 統合の表示：平面・段差（早いポジションほど高い）・斜め（段差を斜めから見下ろす）。選んだ表示は設定に保存
 const VIEWS = [{ id: 'flat', label: '平面' }, { id: 'step', label: '段差' }, { id: 'tilt', label: '斜め' }];
-const VIEW_SCENES = new Set(['rfi', 'cc', '3cc']); // 切り替えがあるのはこの場面の統合だけ（ほかは常に平面）
+const VIEW_SCENES = new Set(['rfi', 'vsrfi']); // 切り替えがあるのはこの場面の統合だけ（ほかは常に平面）
 const savedView = () => (VIEWS.some((x) => x.id === state.settings.rangeView) ? state.settings.rangeView : 'flat');
 
 /** マスの背景：アクションが複数なら左から順に縦に塗り分け。dim のビットは暗い色（前のポジションから来た分） */
@@ -56,9 +56,9 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
   let marks = [], legend = [], markFilter = 'all';
   const loadMarks = () => {
     marks = isAll()
-      ? sc.pos.flatMap((x) => rangeMarks(p, sc.id, x.id).map((m) => ({ ...m, src: `${x.label} ${m.src}` })))
+      ? sc.pos.flatMap((x) => rangeMarks(p, sc.id, x.id).map((m) => ({ ...m, src: [x.label, m.src].filter(Boolean).join(' ') })))
       : rangeMarks(p, sc.id, ps);
-    legend = markLegend(marks); markFilter = 'all';
+    legend = markLegend(marks, sc.id); markFilter = 'all';
   };
   loadMarks();
   const symOf = (label) => symbolSVG(legend.find((l) => l.label === label)?.sym || '');
@@ -69,7 +69,12 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
     if (!seen.size) return '';
     const order = (m) => legend.findIndex((l) => l.label === m.label) * 3 + m.act;
     const ms = [...seen.values()].sort((a, b) => order(a) - order(b));
-    return `<span class="rg-mks">${ms.slice(0, 3).map((m) => `<i class="mk mk-${m.act}">${symOf(m.label)}</i>`).join('')}${ms.length > 3 ? '<i class="mk">+</i>' : ''}</span>`;
+    // 3つまでは普通の大きさ。4つ以上は数に合わせて小さくし、6つまで並べる（7つ以上は5つと「+」）
+    const many = ms.length > 3;
+    const max = many ? 6 : 3;
+    const shown = ms.length > max ? ms.slice(0, max - 1) : ms;
+    const n = shown.length + (ms.length > max ? 1 : 0);
+    return `<span class="rg-mks${many ? ' many' : ''}"${many ? ` style="--n:${n}"` : ''}>${shown.map((m) => `<i class="mk mk-${m.act}">${symOf(m.label)}</i>`).join('')}${ms.length > max ? '<i class="mk">+</i>' : ''}</span>`;
   };
   const legendHTML = () => (marks.length ? `<div class="rg-legend">
       <button class="rg-lg ${markFilter === 'all' ? 'on' : ''}" data-act="mf" data-v="all">全て</button>
@@ -95,7 +100,7 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
       if (!groups.has(k)) groups.set(k, { ...m, n: 0, dates: [] });
       const g = groups.get(k); g.n++; if (m.at) g.dates.push(m.at);
     }
-    const rows = [...groups.values()].map((g) => `<li><i class="mk mk-${g.act}">${symOf(g.label)}</i><span>${esc(g.label)}</span><span class="rg-d-act ${ACT_CLASS[g.act]}">${ACTS[g.act]}</span><span>×${g.n}</span><small>${esc(g.src)}${g.dates.length ? `・${g.dates.sort((a, b) => a - b).map(md).join(', ')}` : ''}</small></li>`).join('');
+    const rows = [...groups.values()].map((g) => `<li><i class="mk mk-${g.act}">${symOf(g.label)}</i><span>${esc(g.label)}</span><span class="rg-d-act ${ACT_CLASS[g.act]}">${ACTS[g.act]}</span><span>×${g.n}</span><small>${esc([g.src, g.dates.sort((a, b) => a - b).map(md).join(', ')].filter(Boolean).join('・'))}</small></li>`).join('');
     return `<div class="rg-d-head"><b>${handName(i)}</b><span>${isAll() ? '' : `レンジ：${acts.length ? acts.join('・') : '未設定'}`}</span><button class="ic ic-sm" data-act="detail-close" aria-label="閉じる">${icon.close}</button></div>
       ${isAll() ? allRange() || '<p class="rg-d-none">どのポジションのレンジにも入っていません</p>' : ''}
       ${rows ? `<ul class="rg-d-list">${rows}</ul>` : '<p class="rg-d-none">このハンドの記録はありません</p>'}`;

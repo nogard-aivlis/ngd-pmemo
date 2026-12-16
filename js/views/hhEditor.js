@@ -1,5 +1,5 @@
 // HH編集画面（RFI情報・3bet情報・HH）
-import { state, uid, commit, findPlayer, useRate, POSITIONS, TB_POSITIONS, SITUATIONS, PF_ACTIONS, SIT_LABEL, PF_LABEL } from '../store.js';
+import { state, uid, commit, findPlayer, useRate, POSITIONS, SITUATIONS, seatOk, PF_ACTIONS, SIT_LABEL, PF_LABEL } from '../store.js';
 import { esc, fmtRatio, rateLabel } from '../format.js';
 import { cardHTML, sortCards, sortBoard } from '../cards.js';
 import { hhLineHTML, villainList, ACTION_TOKENS, NOTE_TOKENS, DIGIT_TOKENS, sanitizeAction, sanitizeNote, setKeyboard, kbdButtonHTML, tokHTML } from '../hh.js';
@@ -24,7 +24,7 @@ const emptyOf = {
   // limp: リンプイン（ONならオープン額は使わない）
   rfi: (rate) => ({ position: null, amount: '', limp: false, cards: [], rate: rate || defaultRate(), vsPos: null, vsAct: null, vsAmount: '', vsJam: false, myAct: null }),
   coldcall: (rate, three = false) => ({ position: null, villainPos: null, amount: '', three, cards: [], rate: rate || defaultRate() }),  // three: 3cc（3betへのコールドコール）
-  threebet: (rate) => ({ position: null, openAmount: '', amount: '', cc: 0, cards: [], rate: rate || defaultRate() }),
+  threebet: (rate) => ({ position: null, villainPos: null, openAmount: '', amount: '', cc: 0, cards: [], rate: rate || defaultRate() }),
   hh: () => ({ situation: null, multiway: false, heroPos: null, pfAction: null, villainPos: [], board: [], cards: [], action: '', note: '' }),
 };
 
@@ -65,7 +65,7 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
   const touched = {
     rfi: () => !!(d.rfi.position || d.rfi.amount !== '' || d.rfi.limp || d.rfi.cards.length || d.rfi.vsPos || d.rfi.vsAct || d.rfi.vsAmount !== '' || d.rfi.vsJam || d.rfi.myAct),
     coldcall: () => !!(d.coldcall.position || d.coldcall.villainPos || d.coldcall.amount !== '' || d.coldcall.cards.length),
-    threebet: () => !!(d.threebet.position || d.threebet.openAmount !== '' || d.threebet.amount !== '' || d.threebet.cc > 0 || d.threebet.cards.length),
+    threebet: () => !!(d.threebet.position || d.threebet.villainPos || d.threebet.openAmount !== '' || d.threebet.amount !== '' || d.threebet.cc > 0 || d.threebet.cards.length),
     hh: () => {
       const h = d.hh;
       return !!(h.situation || h.multiway || h.heroPos || h.pfAction || h.villainPos.length || h.board.length || h.cards.length || h.action || h.note);
@@ -111,6 +111,19 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
         <div class="seg seg-wrap">
           ${list.map((p) => `<button class="${d[k][field] === p ? 'on' : ''}" data-act="pick" data-k="${k}" data-f="${field}" data-v="${p}">${p}</button>`).join('')}
         </div>`;
+      // 自分の席と相手（先にアクションした人）の席：ありえない組み合わせのボタンは押せなくする（cc・3cc・3bet）
+      // 選んでいるボタンは、外せるように押せるままにする（古い記録で組み合わせが合わない場合）
+      const seatSeg = (k, field) => {
+        const isHero = field === 'position';
+        return `
+        <div class="seg seg-wrap">
+          ${POSITIONS.map((p) => {
+            const on = d[k][field] === p;
+            const ok = isHero ? seatOk(p, d[k].villainPos) : seatOk(d[k].position, p);
+            return `<button class="${on ? 'on' : ''}" data-act="pick" data-k="${k}" data-f="${field}" data-v="${p}" ${on || ok ? '' : 'disabled'}>${p}</button>`;
+          }).join('')}
+        </div>`;
+      };
       // 値と表示が違う選択ボタン（例：'c4' を「cold4bet」と表示）
       // レートを選んだら：そのセクションに入れ、デフォルトも変える。
       // まだ何も入力していないほかのセクションも同じレートにそろえる
@@ -230,8 +243,8 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
         coldcall: () => `
           <section class="hh-sec" data-sec="coldcall">
             ${head('coldcall')}
-            <div class="field"><span class="field-label">ポジション</span>${seg('coldcall', 'position', POSITIONS)}</div>
-            <div class="field"><span class="field-label">相手のポジション</span>${seg('coldcall', 'villainPos', POSITIONS)}</div>
+            <div class="field"><span class="field-label">ポジション</span>${seatSeg('coldcall', 'position')}</div>
+            <div class="field"><span class="field-label">相手のポジション</span>${seatSeg('coldcall', 'villainPos')}</div>
             <div class="cc-amount">
               ${amountInput('coldcall', 'amount', d.coldcall.three ? '相手の3bet額' : '相手のオープン額', 'coldcall')}
               <button class="check cc-check ${d.coldcall.three ? 'on' : ''}" data-act="three" role="checkbox" aria-checked="${d.coldcall.three}"><span class="pick-box">${icon.check}</span>3cc</button>
@@ -242,7 +255,8 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
         threebet: () => `
           <section class="hh-sec" data-sec="threebet">
             ${head('threebet')}
-            <div class="field"><span class="field-label">ポジション</span>${seg('threebet', 'position', TB_POSITIONS)}</div>
+            <div class="field"><span class="field-label">ポジション</span>${seatSeg('threebet', 'position')}</div>
+            <div class="field"><span class="field-label">相手のポジション<small>（オープンした人）</small></span>${seatSeg('threebet', 'villainPos')}</div>
             ${amountInput('threebet', 'openAmount', '相手のopen額')}
             <div class="tb-row">
               ${amountInput('threebet', 'amount', '3bet額', 'threebet')}
@@ -484,7 +498,10 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
               }),
               coldcall: () => ({ position: d.coldcall.position, villainPos: d.coldcall.villainPos || null, amount: num(d.coldcall.amount), three: !!d.coldcall.three, cards: [...d.coldcall.cards], rate: { ...d.coldcall.rate } }),
               threebet: () => ({
-                position: d.threebet.position, openAmount: num(d.threebet.openAmount), amount: num(d.threebet.amount),
+                position: d.threebet.position || null, villainPos: d.threebet.villainPos || null,
+                // v39 までの IP / OOP（席が分からない記録）は、席を選ばずに保存したときだけ残す
+                ...(!d.threebet.position && d.threebet.side ? { side: d.threebet.side } : {}),
+                openAmount: num(d.threebet.openAmount), amount: num(d.threebet.amount),
                 cc: Number(d.threebet.cc) || 0, cards: [...d.threebet.cards], rate: { ...d.threebet.rate },
               }),
               hh: () => {
@@ -498,7 +515,11 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
             const prefix = { rfi: 'r', coldcall: 'c', threebet: 'b', hh: 'h' };
             const added = [];
             const skipped = []; // 完全に同じデータがあったので追加しなかったもの
-            if (edit) Object.assign(entry, data[edit.kind]());
+            if (edit) {
+              const item = data[edit.kind]();
+              if (edit.kind === 'threebet' && !item.side) delete entry.side;
+              Object.assign(entry, item);
+            }
             else {
               for (const k2 of sections) {
                 if (!touched[k2]()) continue;

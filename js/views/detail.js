@@ -1,5 +1,5 @@
 // プレイヤー詳細表示
-import { state, isSeated, affName, SITUATIONS, POSITIONS } from '../store.js';
+import { state, isSeated, affName, SITUATIONS, POSITIONS, tbSide } from '../store.js';
 import { esc, fmtRatio, rfiRatio, tbRatio, rateLabel, rfiFaced, rfiVsLabel, splitByRate } from '../format.js';
 import { handHTML } from '../cards.js';
 import { hhLineHTML } from '../hh.js';
@@ -24,7 +24,7 @@ function section({ key, title, body, addKind = null, three = false, textField = 
   return `
     <section class="dt-sec" data-sec="${key}">
       <header class="dt-sec-head">
-        <h2>${title}${range ? `<button class="dt-range" data-act="range" data-scene="${range}" aria-label="${title}のレンジ表">${icon.range}</button>` : ''}</h2>
+        <h2>${title}${range ? `<button class="dt-range" data-act="range" data-scene="${range.scene}"${range.kind ? ` data-rkind="${range.kind}"` : ''} aria-label="${title}のレンジ表">${icon.range}</button>` : ''}</h2>
         ${textField ? `<button class="link dt-add" data-act="add-text" data-field="${textField}" aria-label="追加">${icon.plus}<span>追加</span></button>` : ''}
         ${hhButtons ? `<span class="dt-hh-btns"><button class="dt-btn dt-btn-auto" data-act="hh-auto">AUTO</button><button class="dt-btn" data-act="add-sec" data-kind="hh">手動</button></span>` : ''}
         ${addKind ? `<button class="link dt-add" data-act="add-sec" data-kind="${addKind}"${three ? ' data-three="1"' : ''} aria-label="追加">${icon.plus}<span>追加</span></button>` : ''}
@@ -83,7 +83,7 @@ function tbRows(p) {
   if (!p.threebet.length) return none();
   return sortTB(p.threebet).map((e) => `
     <button class="dt-row" data-act="entry" data-kind="threebet" data-eid="${e.id}">
-      <span class="dt-pos">${esc(e.position || '-')}</span>
+      <span class="dt-pos">${esc(tbSide(e) || '-')}</span>
       <span class="dt-main"><b>${fmtRatio(tbRatio(e))}</b><small>x</small>${e.cc > 0 ? `<span class="dt-cc">cc:${e.cc}</span>` : ''}<span class="dt-amt">${esc(e.amount)}</span></span>
       <span class="dt-hand">${e.cards.length ? handHTML(e.cards) : ''}</span>
       <span class="dt-meta">${esc(rateLabel(e.rate))}</span>
@@ -124,10 +124,10 @@ export function detailHTML(p) {
           ${traits.length ? `<ul class="traits">${traits.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
         </div>
         ${section({ key: 'app', title: '外見', body: textBody(p.appearance, '未入力'), textField: 'appearance' })}
-        ${section({ key: 'rfi', title: 'RFI', body: rfiRows(p), addKind: 'rfi', range: 'rfi' })}
-        ${section({ key: 'cc', title: 'cc', body: ccRows(p, false), addKind: 'coldcall', range: 'cc' })}
-        ${section({ key: 'cc3', title: '3cc', body: ccRows(p, true), addKind: 'coldcall', three: true, range: '3cc' })}
-        ${section({ key: 'tb', title: '3bet', body: tbRows(p), addKind: 'threebet', range: '3bet' })}
+        ${section({ key: 'rfi', title: 'RFI', body: rfiRows(p), addKind: 'rfi', range: { scene: 'rfi' } })}
+        ${section({ key: 'cc', title: 'cc', body: ccRows(p, false), addKind: 'coldcall', range: { scene: 'vsrfi', kind: 'cc' } })}
+        ${section({ key: 'cc3', title: '3cc', body: ccRows(p, true), addKind: 'coldcall', three: true, range: { scene: 'vsrfi', kind: '3cc' } })}
+        ${section({ key: 'tb', title: '3bet', body: tbRows(p), addKind: 'threebet', range: { scene: 'vsrfi', kind: '3bet' } })}
         ${section({ key: 'hh', title: 'HH', body: hhRows(p), hhButtons: true })}
         ${section({ key: 'memo', title: 'メモ', body: textBody(p.memo, '未入力'), textField: 'memo' })}
         <div class="dt-hint">RFI・cc・3cc・3bet・HH はタップで編集、長押しで削除</div>

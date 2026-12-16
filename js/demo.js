@@ -48,15 +48,15 @@ export function demoState() {
         { id: 'c3', position: 'BTN', villainPos: 'CO', amount: 1800, three: true, cards: ['Qs', 'Qc'], rate: r },
       ],
       threebet: [
-        { id: 'b1', position: 'IP', openAmount: 500, amount: 1500, cc: 0, cards: ['Ad', 'Ac'], rate: r },
-        { id: 'b3', position: 'OOP', openAmount: 500, amount: 1500, cc: 1, cards: ['Kh', 'Kc'], rate: r },
+        { id: 'b1', position: 'BTN', villainPos: 'CO', openAmount: 500, amount: 1500, cc: 0, cards: ['Ad', 'Ac'], rate: r },
+        { id: 'b3', position: 'BB', villainPos: 'HJ', openAmount: 500, amount: 1500, cc: 1, cards: ['Kh', 'Kc'], rate: r },
       ],
     }),
     P({
       id: 'p2', name: 'Mike', affiliationIds: ['a1', 'a2'], tagIds: ['t2'], seatedDay: today, updatedAt: now - 5000,
       traits: ['ほぼ全部コールする'], memo: 'ヘッズアップだとブラフが増える',
       rfi: [{ id: 'r4', position: 'MP', amount: 460, cards: ['8h', '8d'], rate: r }],
-      threebet: [{ id: 'b2', position: 'OOP', openAmount: 500, amount: 2200, cards: [], rate: r }],
+      threebet: [{ id: 'b2', position: 'SB', villainPos: 'BTN', openAmount: 500, amount: 2200, cards: [], rate: r }],
     }),
     P({ id: 'p3', name: 'Ken', affiliationIds: ['a2'], tagIds: ['t4'], traits: ['プレミアムしかopenしない', ''], updatedAt: now - 9000,
       rfi: [{ id: 'r5', position: 'EP', amount: 600, cards: ['Kd', 'Ks'], rate: r }] }),

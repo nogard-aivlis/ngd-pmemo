@@ -52,7 +52,7 @@ const groupsHTML = (groups, rfiStyle = false, markCol = false) => groups
 
 // 見出し（RFI・BBcc など）を押すと、その場面のレンジ表を開く
 const statKey = (key, range) => (range
-  ? `<button class="stat-k stat-k-link" data-act="range" data-scene="${range.scene}"${range.pos ? ` data-pos="${range.pos}"` : ''}${range.noBlinds ? ' data-noblinds="1"' : ''} aria-label="${key}のレンジ表">${key}</button>`
+  ? `<button class="stat-k stat-k-link" data-act="range" data-scene="${range.scene}"${range.pos ? ` data-pos="${range.pos}"` : ''}${range.kind ? ` data-rkind="${range.kind}"` : ''}${range.noBlinds ? ' data-noblinds="1"' : ''} aria-label="${key}のレンジ表">${key}</button>`
   : `<span class="stat-k">${key}</span>`);
 
 function statLine(key, groups, rfiStyle = false, range = null) {
@@ -103,11 +103,11 @@ export function playerItemHTML(p, selectedId) {
     </div>
     ${affs || tags ? `<div class="chips">${affs}${tags}</div>` : ''}
     ${rfiStatLine(p.rfi)}
-    ${statLine('BBcc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position === 'BB'), rfiRatio), false, { scene: 'cc', pos: 'BB' })}
-    ${statLine('SBcc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position === 'SB'), rfiRatio), false, { scene: 'cc', pos: 'SB' })}
-    ${statLine('cc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position !== 'BB' && e.position !== 'SB'), rfiRatio), false, { scene: 'cc', noBlinds: true })}
-    ${statLine('3cc', groupByRatio(p.coldcall.filter((e) => e.three), rfiRatio), false, { scene: '3cc' })}
-    ${statLine('3bet', groupByRatio(p.threebet, p.tbView === 'amount' ? (e) => Number(e.amount) : tbRatio, { withCC: true }), false, { scene: '3bet' })}
+    ${statLine('BBcc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position === 'BB'), rfiRatio), false, { scene: 'vsrfi', pos: 'BB' })}
+    ${statLine('SBcc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position === 'SB'), rfiRatio), false, { scene: 'vsrfi', pos: 'SB' })}
+    ${statLine('cc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position !== 'BB' && e.position !== 'SB'), rfiRatio), false, { scene: 'vsrfi', kind: 'cc', noBlinds: true })}
+    ${statLine('3cc', groupByRatio(p.coldcall.filter((e) => e.three), rfiRatio), false, { scene: 'vsrfi', kind: '3cc' })}
+    ${statLine('3bet', groupByRatio(p.threebet, p.tbView === 'amount' ? (e) => Number(e.amount) : tbRatio, { withCC: true }), false, { scene: 'vsrfi', kind: '3bet' })}
     ${traits.length ? `<ul class="traits">${traits.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
     ${memo1 ? `<div class="memo1">${icon.memo}<span>${esc(memo1)}</span></div>` : ''}
     ${marks ? `<span class="pl-marks">${marks}</span>` : ''}

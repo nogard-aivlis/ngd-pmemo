@@ -733,3 +733,14 @@ label.sys-row:active { background: var(--surface2); }
 .info-ico-hh { pointer-events: none; box-shadow: 3px -2px 0 -1px var(--bg, #101317), 3px -2px 0 0 #8b95a4; margin-top: 3px; }
 .info-ico { display: inline-grid; place-items: center; color: var(--muted); }
 .info-ico svg { width: 17px; height: 17px; }
+
+/* ---------- 席の選択：ありえない組み合わせは押せない（v40） ---------- */
+.seg button:disabled { opacity: .25; }
+/* レンジ表の一覧：vsRFI は統合＋8席。どの場面もタイルの大きさをそろえて9列（v40） */
+.rl-tiles { grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 3px; }
+/* レンジ表の記号：3つでもマスに収まるよう余白を少し詰める。4つ以上あるマスは数に合わせて小さくして1行に詰める（v40） */
+.rg-mks .mk { padding: .2cqw; }
+.rg-mks.many .mk { font-size: calc(6.8cqw / var(--n)); padding: .08cqw; border-radius: 1px; }
+.rg-mks.many .sym { width: calc(6.8cqw / var(--n) - .16cqw); height: calc(6.8cqw / var(--n) - .16cqw); }
+.rg-mks.many .sym.sym-dot { width: .5cqw; height: .5cqw; }
+.rg-mks.many .mk:has(.sym-dot) { padding: .08cqw; margin-bottom: 0; }

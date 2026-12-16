@@ -10,35 +10,38 @@ const EMPTY = '0'.repeat(CELLS);
 
 const TB = [{ id: 'IP', label: 'IP' }, { id: 'OOP', label: 'OOP' }, { id: 'bvb', label: 'bvb' }];
 const posList = (arr) => arr.map((p) => ({ id: p, label: p }));
-const CC_POS = posList(['MP', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB']);
 
 /** アクションの呼び名（左から レイズ系・コール系・フォールド。全場面共通） */
 export const ACTS = ['raise', 'call', 'fold'];
 
-/** 場面の一覧 */
+/**
+ * 場面の一覧
+ * vsRFI（v40〜）：オープンを受けたときの自分の席ごと。cc・3cc・3bet・sqz を1つにまとめた（記録は記号で区別する）
+ * EP は 9〜10 人卓で EP 同士があるので入れる
+ */
 export const SCENES = [
   { id: 'rfi', label: 'RFI', pos: posList(['EP', 'MP', 'LJ', 'HJ', 'CO', 'BTN', 'SB']) },
-  { id: 'cc', label: 'cc', pos: CC_POS },
-  { id: '3cc', label: '3cc', pos: CC_POS },
-  { id: '3bet', label: '3bet', pos: TB },
+  { id: 'vsrfi', label: 'vsRFI', pos: posList(['EP', 'MP', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB']) },
   { id: 'vs3', label: 'vs3bet', pos: TB },
   { id: 'iso', label: 'iso', pos: [{ id: 'bvb', label: 'bvb' }, { id: 'other', label: 'その他' }] },
-  { id: 'sq', label: 'sqz', pos: TB },
 ];
 export const sceneOf = (id) => SCENES.find((s) => s.id === id);
 
 // ---------- 統合レンジ表（場面ごとに全ポジションの表を重ねる。見るだけ） ----------
 export const ALL_POS = 'all';
 /** 統合で色を優先するポジションの順（早い順。3bet系は OOP → IP → bvb、iso は その他 → bvb） */
-const PRIORITY = { '3bet': ['OOP', 'IP', 'bvb'], vs3: ['OOP', 'IP', 'bvb'], sq: ['OOP', 'IP', 'bvb'], iso: ['other', 'bvb'] };
+const PRIORITY = { vs3: ['OOP', 'IP', 'bvb'], iso: ['other', 'bvb'] };
 export const priorityOf = (sc) => (PRIORITY[sc.id] || sc.pos.map((x) => x.id)).map((id) => sc.pos.find((x) => x.id === id));
 // ポジションの色：早い順に 紺 → 朱 → 金 → 深緑 → シアン → 白 → 赤紫（色も明るさもはっきり違う7色。色弱でも隣どうしが見分けやすいよう調整）
 const RAMP = ['#3a4fae', '#ff5a36', '#ffc23d', '#17592b', '#00a6c8', '#f6f3ee', '#b8329f'];
-export const LIGHT_POS_COLORS = new Set(['#ffc23d', '#f6f3ee']); // 文字を黒にする色
-/** 場面のポジションごとの色 [{ id, label, color }]（優先順） */
+// 8つ目（vsRFI の BB）：灰色。7色のどれとも、色弱の見え方のシミュレーションで離れている色
+const POS8 = '#888888';
+export const LIGHT_POS_COLORS = new Set(['#ffc23d', '#f6f3ee', POS8]); // 文字を黒にする色
+/** 場面のポジションごとの色 [{ id, label, color }]（優先順）。8つのときは RFI と同じ7色＋灰色（EP〜SB の色を RFI とそろえる） */
 export function posColors(sc) {
   const pr = priorityOf(sc);
   const n = pr.length;
+  if (n === RAMP.length + 1) return pr.map((x, k) => ({ ...x, color: k < RAMP.length ? RAMP[k] : POS8 }));
   return pr.map((x, k) => ({ ...x, color: RAMP[n > 1 ? Math.round((k * (RAMP.length - 1)) / (n - 1)) : 0] }));
 }
 /**
@@ -83,9 +86,9 @@ export const getCells = (player, key) => player.ranges?.[key]?.c || EMPTY;
 export const hasRange = (player, key) => /[1-7]/.test(getCells(player, key));
 
 // ---------- 前のポジションからの反映（表示だけ。保存するのは自分で塗った分だけ） ----------
-// RFI は EP → … → SB、cc は MP → … → BB の順に、raise・call を後ろのポジションへ引き継ぐ（fold は引き継がない）
+// RFI は EP → … → SB、vsRFI は EP → … → BB の順に、raise・call を後ろのポジションへ引き継ぐ（fold は引き継がない）
 // 自分で raise を塗ったマスは自分の塗りで上書き。raise 以外（call・fold）なら、前から来たアクションと並べる
-const CASCADE_SCENES = new Set(['rfi', 'cc']);
+const CASCADE_SCENES = new Set(['rfi', 'vsrfi']);
 const PASS_BITS = 1 | 2; // 引き継ぐアクション（raise・call）
 export const hasCascade = (scId) => CASCADE_SCENES.has(scId);
 /** 自分の塗り own と、前から来たアクション inh を合わせた値 */

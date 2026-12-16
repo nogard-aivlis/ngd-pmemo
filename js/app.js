@@ -114,8 +114,9 @@ app.addEventListener('click', async (e) => {
     case 'add-sec': if (p) openHHEditor({ playerId: id, only: b.dataset.kind, three: b.dataset.three === '1' }); break;
     case 'system': openSystem(); break;
     // レンジ表：見出し（RFI・cc など）→ その場面の表 ／ カード右下のアイコン → 一覧
+    // cc・3cc・3bet は vsRFI の、その種類の一番新しい記録の席で開く（BBcc・SBcc は BB・SB）
     case 'range':
-      if (p) openRange({ playerId: id, scene: b.dataset.scene, pos: b.dataset.pos || defaultRangePos(p, b.dataset.scene, { exclude: b.dataset.noblinds ? ['SB', 'BB'] : [] }) });
+      if (p) openRange({ playerId: id, scene: b.dataset.scene, pos: b.dataset.pos || defaultRangePos(p, b.dataset.scene, { exclude: b.dataset.noblinds ? ['SB', 'BB'] : [], kind: b.dataset.rkind || null }) });
       break;
     case 'ranges': if (p) openRangeList({ playerId: id }); break;
   }

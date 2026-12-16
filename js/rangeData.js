@@ -1,6 +1,8 @@
 // レンジ表に重ねる「記録済みのハンド」を集める
 // 1件 = { cell, act: 0=レイズ系 / 1=コール系 / 2=フォールド, label: '2.5' | 'L' | 'Jam' | 'HH', at, src }
-import { fmtRatio, rfiRatio, tbRatio } from './format.js';
+// vsRFI だけは label がサイズではなく記録の種類（'cc' | '3cc' | '3bet' | 'sqz' | 'HH'）
+import { fmtRatio, rfiRatio } from './format.js';
+import { PF_LABEL } from './store.js';
 import { cellOfCards, SCENES } from './range.js';
 
 const SCENE_POS = Object.fromEntries(SCENES.map((s) => [s.id, s.pos.map((x) => x.id)]));
@@ -13,12 +15,6 @@ export function openerSide(opener, threeBettor) {
   if (!opener || !threeBettor) return null;
   if (opener === 'SB' && threeBettor === 'BB') return 'bvb';
   return isBlind(threeBettor) && !isBlind(opener) ? 'IP' : 'OOP';
-}
-/** 3betした人から見た、オープンした相手との位置関係 */
-export function threeBettorSide(threeBettor, opener) {
-  if (!threeBettor || !opener) return null;
-  if (threeBettor === 'BB' && opener === 'SB') return 'bvb';
-  return isBlind(threeBettor) ? 'OOP' : 'IP';
 }
 
 const size = (x) => { const s = fmtRatio(x); return s === '-' ? '?' : s; };
@@ -41,12 +37,11 @@ export function rangeMarks(p, scene, pos) {
       add(e, { r: 0, c: 1, f: 2 }[e.myAct], e.vsJam ? 'Jam' : size(Number(e.vsAmount) / Number(e.amount)), 'RFI');
     }
   }
-  if (scene === 'cc' || scene === '3cc') {
-    const three = scene === '3cc';
-    for (const e of p.coldcall || []) if (!!e.three === three && e.position === pos) add(e, 1, size(rfiRatio(e)), three ? '3cc' : 'cc');
-  }
-  if (scene === '3bet') {
-    for (const e of p.threebet || []) if (e.position === pos) add(e, 0, size(tbRatio(e)), '3bet');
+  if (scene === 'vsrfi') {
+    // 自分の席で分ける（サイズは問わない）。3bet の前にコールした人がいれば sqz
+    // 種類は label に出るので、src（出どころ）は空にする
+    for (const e of p.coldcall || []) if (e.position === pos) add(e, 1, e.three ? '3cc' : 'cc', '');
+    for (const e of p.threebet || []) if (e.position === pos) add(e, 0, Number(e.cc) > 0 ? 'sqz' : '3bet', '');
   }
   // HH（オープン額は記録していないので、サイズの代わりに「HH」）
   for (const h of p.hh || []) {
@@ -57,8 +52,11 @@ export function rangeMarks(p, scene, pos) {
         if (h.situation === 'SRP' && h.pfAction === 'o' && hero === pos) ok = true;
         if (h.situation === 'L' && hero === pos && hero !== 'BB') { ok = true; act = 1; }
         break;
-      case 'cc': if (h.situation === 'SRP' && h.pfAction === 'c' && hero === pos) { ok = true; act = 1; } break;
-      case '3bet': if (h.situation === '3BP' && h.pfAction === 'o' && threeBettorSide(hero, vil) === pos) ok = true; break;
+      case 'vsrfi':
+        // SRP のコーラー → call、3BP のオリジナル → raise（3BP のコーラーは 3cc の場合もあるので載せない）
+        if (h.situation === 'SRP' && h.pfAction === 'c' && hero === pos) { ok = true; act = 1; }
+        if (h.situation === '3BP' && h.pfAction === 'o' && hero === pos) ok = true;
+        break;
       case 'vs3': if (h.situation === '4BP+' && h.pfAction === 'o' && openerSide(hero, vil) === pos) ok = true; break;
       case 'iso':
         if (h.situation === 'iso' && h.pfAction === 'o') {
@@ -68,7 +66,8 @@ export function rangeMarks(p, scene, pos) {
         break;
       default: break;
     }
-    if (ok) add(h, act, 'HH', `HH ${h.situation}`);
+    // 長押しの詳細で、オリジナルかコーラーか分かるように（例「HH SRP コーラー」）
+    if (ok) add(h, act, 'HH', `HH ${h.situation}${PF_LABEL[h.pfAction] ? ` ${PF_LABEL[h.pfAction]}` : ''}`);
   }
   return out;
 }
@@ -88,8 +87,15 @@ const SVG = {
 export const symbolSVG = (sym) => `<svg class="sym${SVG[sym] && sym ? '' : ' sym-dot'}" viewBox="0 0 10 10" fill="currentColor" aria-label="${sym || '・'}">${SVG[sym] ?? SVG['']}</svg>`;
 const TAIL = ['L', 'Jam', 'HH', '?'];
 
-/** 表に出てくるサイズの並び（数字の小さい順 → L → Jam → HH）と記号 */
-export function markLegend(marks) {
+// vsRFI：記号は記録の種類で決まっている（その表にない種類は凡例に出さない）
+const KIND_SYMBOLS = [['cc', '●'], ['3cc', '◯'], ['3bet', '▲'], ['sqz', '△'], ['HH', '■']];
+
+/** 表に出てくるサイズの並び（数字の小さい順 → L → Jam → HH）と記号。vsRFI は種類ごとの決まった記号 */
+export function markLegend(marks, sceneId) {
+  if (sceneId === 'vsrfi') {
+    const has = new Set(marks.map((m) => m.label));
+    return KIND_SYMBOLS.filter(([label]) => has.has(label)).map(([label, sym]) => ({ label, sym }));
+  }
   const labels = [...new Set(marks.map((m) => m.label))];
   labels.sort((a, b) => {
     const ta = TAIL.indexOf(a), tb = TAIL.indexOf(b);
@@ -99,15 +105,26 @@ export function markLegend(marks) {
   return labels.map((label, i) => ({ label, sym: MARK_SYMBOLS[i] || '' }));
 }
 
-/** 入口から開くときのポジション：その場面の記録・レンジ表のうち、いちばん新しいもの。なければ先頭 */
-export function defaultRangePos(p, sceneId, { exclude = [] } = {}) {
+/**
+ * 入口から開くときのポジション：その場面の記録・レンジ表のうち、いちばん新しいもの。なければ先頭
+ * vsRFI は kind（'cc' | '3cc' | '3bet'）で、その種類の記録だけを見る。記録がなければレンジ表を見る
+ */
+export function defaultRangePos(p, sceneId, { exclude = [], kind = null } = {}) {
   const sc = SCENE_POS[sceneId];
   if (!sc) return null;
   const ok = (pos) => pos && sc.includes(pos) && !exclude.includes(pos);
   let best = null, bestT = -1;
   const consider = (pos, t) => { if (ok(pos) && (t || 0) > bestT) { best = pos; bestT = t || 0; } };
-  const src = { rfi: p.rfi, cc: (p.coldcall || []).filter((e) => !e.three), '3cc': (p.coldcall || []).filter((e) => e.three), '3bet': p.threebet }[sceneId] || [];
+  const vsrfi = {
+    cc: (p.coldcall || []).filter((e) => !e.three),
+    '3cc': (p.coldcall || []).filter((e) => e.three),
+    '3bet': p.threebet || [],
+  };
+  const src = sceneId === 'rfi' ? p.rfi || []
+    : sceneId === 'vsrfi' ? (kind ? vsrfi[kind] || [] : [...vsrfi.cc, ...vsrfi['3cc'], ...vsrfi['3bet']])
+    : [];
   src.forEach((e) => consider(e.position, e.at));
+  if (best) return best;
   Object.entries(p.ranges || {}).forEach(([k, v]) => { const [s, pos] = k.split(':'); if (s === sceneId) consider(pos, v.updatedAt); });
   return best || sc.find((x) => !exclude.includes(x)) || sc[0];
 }

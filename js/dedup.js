@@ -12,7 +12,7 @@ const KEY = {
   rfi: (e) => [str(e.position), !!e.limp, e.limp ? null : n(e.amount), hand(e.cards), rate(e.rate),
     str(e.vsPos), str(e.vsAct), e.vsJam ? null : n(e.vsAmount), !!e.vsJam, str(e.myAct)],
   coldcall: (e) => [str(e.position), str(e.villainPos), n(e.amount), !!e.three, hand(e.cards), rate(e.rate)],
-  threebet: (e) => [str(e.position), n(e.openAmount), n(e.amount), n(e.cc) || 0, hand(e.cards), rate(e.rate)],
+  threebet: (e) => [str(e.position), str(e.villainPos), str(e.side), n(e.openAmount), n(e.amount), n(e.cc) || 0, hand(e.cards), rate(e.rate)],
   hh: (e) => {
     const v = Array.isArray(e.villainPos) ? e.villainPos : e.villainPos ? [e.villainPos] : [];
     return [str(e.situation), !!e.multiway, str(e.heroPos), str(e.pfAction), POSITIONS.filter((p) => v.includes(p)),
