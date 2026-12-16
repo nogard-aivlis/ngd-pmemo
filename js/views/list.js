@@ -1,5 +1,5 @@
 // プレイヤー一覧画面
-import { state, isSeated, affName, tagName, findPlayer, ymd } from '../store.js';
+import { state, isSeated, affName, tagName, findPlayer, ymd, tbSide } from '../store.js';
 import { esc, groupByRatio, groupRFI, splitByRate, rfiRatio, tbRatio, dayLabel, rfiFaced, rfiVsLabel } from '../format.js';
 import { comboHandHTML } from '../cards.js';
 import { icon } from '../icons.js';
@@ -70,6 +70,19 @@ function rfiStatLine(rfi) {
   return `<div class="stat">${statKey('RFI', { scene: 'rfi' })}<div class="stat-v">${body}</div></div>`;
 }
 
+/** 3bet：IP → OOP → bvb の順に分けて小見出しを付ける。席から決まらないもの（BB で相手の席なし・席なし）は最後に「?」 */
+const TB_SIDES = ['IP', 'OOP', 'bvb', '?'];
+function tbStatLine(p) {
+  if (!p.threebet.length) return '';
+  const ratio = p.tbView === 'amount' ? (e) => Number(e.amount) : tbRatio;
+  const sideOf = (e) => { const sd = tbSide(e); return TB_SIDES.includes(sd) ? sd : '?'; };
+  const body = TB_SIDES
+    .map((sd) => ({ sd, gs: groupByRatio(p.threebet.filter((e) => sideOf(e) === sd), ratio, { withCC: true }) }))
+    .filter((x) => x.gs.length)
+    .map(({ sd, gs }) => `<div class="rate-sub">${sd}</div>${groupsHTML(gs)}`).join('');
+  return `<div class="stat">${statKey('3bet', { scene: 'vsrfi', kind: '3bet' })}<div class="stat-v">${body}</div></div>`;
+}
+
 export function playerItemHTML(p, selectedId) {
   const seated = isSeated(p);
   const affs = p.affiliationIds.map((id) => `<span class="chip chip-aff">${esc(affName(id))}</span>`).join('');
@@ -107,7 +120,7 @@ export function playerItemHTML(p, selectedId) {
     ${statLine('SBcc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position === 'SB'), rfiRatio), false, { scene: 'vsrfi', pos: 'SB' })}
     ${statLine('cc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position !== 'BB' && e.position !== 'SB'), rfiRatio), false, { scene: 'vsrfi', kind: 'cc', noBlinds: true })}
     ${statLine('3cc', groupByRatio(p.coldcall.filter((e) => e.three), rfiRatio), false, { scene: 'vsrfi', kind: '3cc' })}
-    ${statLine('3bet', groupByRatio(p.threebet, p.tbView === 'amount' ? (e) => Number(e.amount) : tbRatio, { withCC: true }), false, { scene: 'vsrfi', kind: '3bet' })}
+    ${tbStatLine(p)}
     ${traits.length ? `<ul class="traits">${traits.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
     ${memo1 ? `<div class="memo1">${icon.memo}<span>${esc(memo1)}</span></div>` : ''}
     ${marks ? `<span class="pl-marks">${marks}</span>` : ''}
