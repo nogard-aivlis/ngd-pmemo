@@ -8,6 +8,7 @@ import { APP_VERSION } from '../version.js';
 import { downloadBackup, canShareFile, shareBackup, readBackup, applyBackup } from '../backup.js';
 import { backupDue, syncBackupNotice, setBackupNotify, notifySupported, BACKUP_DAYS } from '../backupAlert.js';
 import { infoButtonHTML } from './info.js';
+import { statRates, statLineText, statsTableHTML, myName } from '../track.js';
 
 const up = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>';
 const down = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
@@ -40,6 +41,9 @@ function page(title, renderBody, onClick, onMount) {
 // ---------- トップ ----------
 export function openSystem() {
   page('システム', () => `
+    <div class="sys-group">
+      <button class="sys-row" data-act="me"><span>自分<small>${statRates(state.me.stats).hands ? `VPIP ${statLineText(statRates(state.me.stats))}` : '計測卓の自分の数字'}</small></span><em>${esc(myName())}</em>${icon.chevron}</button>
+    </div>
     <div class="sys-group">
       <button class="sys-row" data-act="tags"><span>タグの編集</span><em>${state.tags.length}件</em>${icon.chevron}</button>
       <button class="sys-row" data-act="affs"><span>所属の編集</span><em>${state.affiliations.length}件</em>${icon.chevron}</button>
@@ -81,7 +85,30 @@ export function openSystem() {
         break;
       }
       case 'backup': openBackup(draw); break;
+      case 'me': openMe(draw); break;
     }
+  });
+}
+
+// ---------- 自分（名前と、計測卓で数えた自分の数字） ----------
+function openMe(refreshParent) {
+  page('自分', () => `
+    <div class="sys-group">
+      <button class="sys-row" data-act="name"><span>名前<small>計測卓の席のメニューなどに出ます</small></span><em>${esc(myName())}</em>${icon.pen}</button>
+    </div>
+    <h2 class="sys-sub">VPIP / PFR / 3bet</h2>
+    ${statRates(state.me.stats).hands ? statsTableHTML(state.me.stats) : '<div class="dt-none">まだ計測していません（計測卓で自分の席に座ると数えます）</div>'}
+    <p class="hint sys-note">数字は %（四捨五入）です。3bet は、3bet できた回数のうち 3bet した割合です。</p>`,
+  async (b, draw) => {
+    if (b.dataset.act !== 'name') return;
+    const input = await promptDialog({ title: '自分の名前', value: myName(), okText: '保存' });
+    if (input == null) return;
+    const name = input || '自分'; // 空にしたら「自分」に戻す
+    if (name === state.me.name) return;
+    state.me.name = name;
+    commit();
+    draw();
+    refreshParent();
   });
 }
 

@@ -5,6 +5,7 @@ import { comboHandHTML } from '../cards.js';
 import { icon } from '../icons.js';
 import { backupDue } from '../backupAlert.js';
 import { infoButtonHTML } from './info.js';
+import { statRates, statText } from '../track.js';
 
 const collator = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' });
 
@@ -83,6 +84,13 @@ function tbStatLine(p) {
   return `<div class="stat">${statKey('3bet', { scene: 'vsrfi', kind: '3bet' })}<div class="stat-v">${body}</div></div>`;
 }
 
+/** 計測卓の数字：VPIP / PFR / 3bet（ハンド数）。1ハンドも数えていなければ出さない */
+function vpipStatLine(p) {
+  const r = statRates(p.stats);
+  if (!r.hands) return '';
+  return `<div class="stat stat-vpip"><span class="stat-k">VPIP</span><div class="stat-v"><div class="grp"><b class="vp-num">${statText(r)}</b><span class="vp-hands">（${r.hands}ハンド）</span></div></div></div>`;
+}
+
 export function playerItemHTML(p, selectedId) {
   const seated = isSeated(p);
   const affs = p.affiliationIds.map((id) => `<span class="chip chip-aff">${esc(affName(id))}</span>`).join('');
@@ -115,6 +123,7 @@ export function playerItemHTML(p, selectedId) {
       </div>
     </div>
     ${affs || tags ? `<div class="chips">${affs}${tags}</div>` : ''}
+    ${vpipStatLine(p)}
     ${rfiStatLine(p.rfi)}
     ${statLine('BBcc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position === 'BB'), rfiRatio), false, { scene: 'vsrfi', pos: 'BB' })}
     ${statLine('SBcc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position === 'SB'), rfiRatio), false, { scene: 'vsrfi', pos: 'SB' })}
@@ -207,6 +216,8 @@ export function listPaneHTML(ui) {
   return `
     <header class="topbar">
       <h1>Players</h1>
+      <button class="ic tk-entry" data-act="table" aria-label="計測卓">${icon.table}</button>
+      <span class="topbar-sp"></span>
       ${infoButtonHTML()}
       <button class="ic ${filtersActive() ? 'has-dot' : ''}" data-act="filter" aria-label="表示設定">${icon.sliders}</button>
       <button class="ic ${backupDue() ? 'has-alert' : ''}" data-act="system" aria-label="システム">${icon.gear}</button>

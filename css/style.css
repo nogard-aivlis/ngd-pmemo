@@ -744,3 +744,96 @@ label.sys-row:active { background: var(--surface2); }
 .rg-mks.many .sym { width: calc(6.8cqw / var(--n) - .16cqw); height: calc(6.8cqw / var(--n) - .16cqw); }
 .rg-mks.many .sym.sym-dot { width: .5cqw; height: .5cqw; }
 .rg-mks.many .mk:has(.sym-dot) { padding: .08cqw; margin-bottom: 0; }
+/* ---------- 計測卓（v42） ---------- */
+.tk-size { display: inline-flex; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); flex: none; }
+.tk-size button { padding: 6px 10px; font-size: 12px; color: var(--muted); background: var(--surface2); }
+.tk-size button.on { background: #3a4658; color: #fff; font-weight: 700; }
+.tk-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.tk-felt { position: absolute; border-radius: 50%; background: radial-gradient(#1f5a3a, #123826); border: 6px solid #3b2a1c; box-shadow: inset 0 0 20px #0008; display: grid; place-items: center; }
+.tk-felt span { color: #ffffff30; font-weight: 700; font-size: 15px; text-align: center; line-height: 1.3; }
+.tk-hands { position: absolute; top: 8px; left: 12px; font-size: 12px; color: var(--muted); }
+.tk-hint { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 58%; max-width: 260px; text-align: center; font-size: 12px; line-height: 1.5; color: #e9edf2; background: #000a; border-radius: 10px; padding: 8px 10px; z-index: 2; pointer-events: none; }
+.tk-dealer-wrap, .tk-seat, .tk-dbtn, .tk-coins { position: absolute; transform: translate(-50%, -50%); }
+.tk-dealer { display: block; width: 62px; height: 62px; filter: drop-shadow(0 2px 3px #000a); }
+.tk-seat { width: 76px; height: 48px; border-radius: 10px; background: var(--surface); border: 2px solid #3a4250; padding: 3px 5px; display: flex; flex-direction: column; justify-content: space-between; text-align: left; z-index: 1; }
+.tk-r1 { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.tk-r1 b { font-size: 13px; white-space: nowrap; overflow: hidden; }
+.tk-no { font-style: normal; font-size: 10px; color: var(--muted); font-weight: 700; flex: none; }
+.tk-r2 { display: flex; justify-content: space-between; align-items: center; }
+.tk-pos { font-style: normal; font-size: 10px; font-weight: 800; color: #cfd5de; }
+.tk-act { font-size: 11px; font-weight: 800; padding: 0 6px; border-radius: 5px; line-height: 16px; }
+.tk-a-r { background: var(--act-r); color: #fff; } .tk-a-c { background: var(--act-c); color: #000; }
+.tk-a-f { background: #2a313c; color: #7e8794; } .tk-a-x { background: #cfd5de; color: #000; }
+.tk-a-away { background: #2a313c; color: #9aa3b0; font-weight: 600; }
+.tk-s-r { border-color: var(--act-r); background: #3a1a20; } .tk-s-c { border-color: var(--act-c); background: #16301f; }
+.tk-seat.is-me { box-shadow: 0 0 0 2px #ffffff66; }
+.tk-seat.is-away { opacity: .45; } .tk-seat.is-away .tk-r1 b { text-decoration: line-through; }
+.tk-seat.is-empty { background: transparent; border-style: dashed; color: var(--muted); font-size: 12px; align-items: center; justify-content: center; }
+.tk-seat.is-empty .tk-no { position: absolute; left: 5px; top: 3px; }
+.tk-dbtn { width: 20px; height: 20px; border-radius: 50%; background: #f6f3ee; box-shadow: 0 1px 3px #000c, inset 0 -2px 0 #c9c4bb; display: grid; place-items: center; color: #000; font-size: 12px; font-weight: 900; font-style: normal; line-height: 1; z-index: 1; }
+.tk-coins { display: flex; z-index: 1; pointer-events: none; }
+.tk-coins i { width: 13px; height: 13px; border-radius: 50%; background: #ffc23d; border: 1.5px solid #8a6514; box-shadow: 0 1px 2px #000a; margin-left: -5px; }
+.tk-coins i:first-child { margin-left: 0; }
+.tk-bottom { flex: none; padding: 8px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.tk-checks { display: flex; gap: 18px; font-size: 13px; }
+.tk-checks label { display: inline-flex; align-items: center; gap: 6px; }
+.tk-checks input { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; }
+.tk-btns { display: flex; gap: 8px; }
+.tk-back { flex: 1; height: 46px; }
+.tk-next { flex: 2; height: 46px; font-size: 17px; }
+/* TOP の計測卓の入口は「Players」のすぐ右 */
+.pane-list > .topbar h1 { flex: none; }
+.topbar-sp { flex: 1; }
+.tk-entry { margin-left: 4px; }
+/* 2画面表示で計測卓を開いているとき：右に卓、左は1画面のときと同じ動き（詳細は左に重ねて出す）。
+   卓から開くシート・ダイアログ（.tk-side）以外の画面は左側に収める */
+:root { --tk-left: max(340px, 44vw); }
+@media (min-width: 600px) {
+  .overlay.tk-overlay { left: var(--tk-left); border-left: 1px solid var(--line); }
+  .layout.tk-left { right: auto; width: var(--tk-left); grid-template-columns: minmax(0, 1fr); }
+  .layout.tk-left .pane-detail { position: absolute; inset: 0; transform: translateX(100%); transition: transform .2s ease; border-left: 0; }
+  .layout.tk-left.show-detail .pane-detail { transform: none; }
+  .layout.tk-left .ic.only-narrow { display: inline-grid !important; }
+  body.tk-wide .overlay:not(.tk-overlay):not(.tk-side) { right: calc(100vw - var(--tk-left)); }
+  body.tk-wide #toast { left: calc(var(--tk-left) / 2); }
+}
+/* 計測卓の席のメニュー */
+@media (min-width: 600px) { body.tk-wide .overlay.tk-side { left: var(--tk-left); } }
+.tk-m-sub { display: block; font-size: 12px; font-weight: 400; color: var(--muted); margin-top: 2px; }
+.tk-m-hint { display: block; margin: -4px 0 8px; }
+.tk-m-list { max-height: 52dvh; }
+.tk-m-sep { font-size: 11px; font-weight: 700; color: var(--muted); padding: 12px 4px 4px; letter-spacing: .03em; }
+.tk-m-sep:first-child { padding-top: 0; }
+.tk-m-danger .pick-name { color: #ff8a8f; }
+.tk-m-me .pick-name { font-weight: 700; }
+.tk-st { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 0 0 10px; text-align: center; }
+.tk-st div { background: var(--surface2); border-radius: 8px; padding: 6px 0; }
+.tk-st b { display: block; font-size: 18px; }
+.tk-st small { font-size: 10px; color: var(--muted); }
+
+/* ---------- 計測卓の数字（簡易表示・詳細・レンジ表・システムの自分） ---------- */
+.stat-vpip .vp-num { font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stat-vpip .vp-hands { font-size: 10.5px; color: var(--muted); }
+.st-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.st-tbl th, .st-tbl td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--line); }
+.st-tbl thead th { font-size: 10.5px; font-weight: 700; color: var(--muted); background: var(--surface2); }
+.st-tbl tbody th { text-align: left; font-weight: 700; color: var(--muted); }
+.st-tbl tr.st-all th, .st-tbl tr.st-all td { font-weight: 700; color: var(--text); }
+.st-tbl tbody tr:last-child th, .st-tbl tbody tr:last-child td { border-bottom: 0; }
+.sys-sub { font-size: 12px; font-weight: 700; color: var(--muted); margin: 4px 2px 6px; }
+.page-inner > .st-tbl, .page-inner > .dt-none { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 10px; }
+.page-inner > .st-tbl { border-collapse: separate; border-spacing: 0; overflow: hidden; }
+.rg-stat { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin: 10px 2px 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+.rg-st-k { font-size: 10px; font-weight: 700; color: var(--muted); }
+.rg-st-i { white-space: nowrap; }
+.rg-st-i em { font-style: normal; color: var(--muted); margin-right: 4px; }
+.rg-st-i small { color: var(--muted); font-size: 10.5px; }
+/* 簡易表示の VPIP の行：背景に帯 */
+.stat-vpip { background: var(--surface2); border-radius: 6px; padding: 3px 6px; margin-left: -6px; margin-right: -2px; align-items: center; }
+.stat-vpip .stat-k { padding-top: 0; }
+/* 広い画面で卓を開いている間：左の一覧の ★・ペン・ゴミ箱を右に詰めて、名前の幅を広げる */
+@media (min-width: 600px) {
+  .layout.tk-left .pl-acts { margin-right: -5px; }
+  .layout.tk-left .pl-acts .ic { width: 27px; }
+  .layout.tk-left .tb-view { margin-right: 4px; }
+}

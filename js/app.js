@@ -8,15 +8,19 @@ import { openHHEditor } from './views/hhEditor.js';
 import { openSystem } from './views/system.js';
 import { openTextEditor } from './views/textEditor.js';
 import { openHHAuto } from './views/hhAuto.js';
-import { confirmDialog, toast, pushLayer, popLayer } from './ui.js';
+import { confirmDialog, toast, pushLayer, dropLayer } from './ui.js';
 import { syncBackupNotice } from './backupAlert.js';
 import { openRange } from './views/rangeEditor.js';
 import { openRangeList } from './views/rangeList.js';
 import { defaultRangePos } from './rangeData.js';
+import { openTable, isTableOpen } from './views/table.js';
 
 const ui = { tab: 'all', selectedId: null, detailOpen: false };
 const app = document.getElementById('app');
 const wide = window.matchMedia('(min-width: 600px)');
+// 2画面表示で計測卓を開いているときは、右に卓・左は1画面のときと同じ動き
+const tableWide = () => wide.matches && isTableOpen();
+const singlePane = () => !wide.matches || isTableOpen();
 
 function detailPaneHTML() {
   const p = ui.selectedId && findPlayer(ui.selectedId);
@@ -35,7 +39,8 @@ function render() {
   }
   lastDetailId = ui.selectedId;
 
-  app.className = `layout ${ui.detailOpen ? 'show-detail' : ''}`;
+  app.className = `layout ${ui.detailOpen ? 'show-detail' : ''} ${tableWide() ? 'tk-left' : ''}`;
+  document.body.classList.toggle('tk-wide', tableWide());
   app.innerHTML = `
     <section class="pane pane-list">${listPaneHTML(ui)}</section>
     <section class="pane pane-detail">${detailPaneHTML()}</section>`;
@@ -47,12 +52,23 @@ function render() {
   app.querySelectorAll('[data-scroll-key]').forEach((el) => { if (keep[el.dataset.scrollKey]) el.scrollTop = keep[el.dataset.scrollKey]; });
 }
 
+let detailLayer = null;
 function openDetail(id) {
   ui.selectedId = id;
-  if (!wide.matches && !ui.detailOpen) {
+  if (singlePane() && !ui.detailOpen) {
     ui.detailOpen = true;
-    pushLayer(() => { ui.detailOpen = false; render(); });
+    detailLayer = pushLayer(() => { detailLayer = null; ui.detailOpen = false; render(); });
   }
+  render();
+}
+/** 1画面の動きで開いた詳細を閉じる（戻るボタンの履歴も合わせる） */
+function closeDetailLayer() {
+  if (detailLayer) { dropLayer(detailLayer); detailLayer = null; }
+  ui.detailOpen = false;
+}
+/** 計測卓を開いた・閉じたとき：2画面表示に戻ったら、左に開いていた詳細は右に出す */
+function onTableToggle() {
+  if (wide.matches && !isTableOpen() && ui.detailOpen) closeDetailLayer();
   render();
 }
 
@@ -89,13 +105,13 @@ app.addEventListener('click', async (e) => {
       if (ok) {
         if (ui.selectedId === id) ui.selectedId = null;
         deletePlayer(id);
-        if (ui.detailOpen && !ui.selectedId) popLayer();
+        if (ui.detailOpen && !ui.selectedId) { closeDetailLayer(); render(); }
         toast('削除しました');
       }
       break;
     }
     case 'filter': openFilterSheet(); break;
-    case 'back': popLayer(); break;
+    case 'back': closeDetailLayer(); render(); break;
     case 'add':
       openEditor({
         presetAffId: ui.tab.startsWith('aff:') ? ui.tab.slice(4) : null,
@@ -113,6 +129,7 @@ app.addEventListener('click', async (e) => {
     case 'add-text': if (p) openTextEditor({ playerId: id, field: b.dataset.field }); break;
     case 'add-sec': if (p) openHHEditor({ playerId: id, only: b.dataset.kind, three: b.dataset.three === '1' }); break;
     case 'system': openSystem(); break;
+    case 'table': openTable({ onToggle: onTableToggle }); break;
     // レンジ表：見出し（RFI・cc など）→ その場面の表 ／ カード右下のアイコン → 一覧
     // cc・3cc・3bet は vsRFI の、その種類の一番新しい記録の席で開く（BBcc・SBcc は BB・SB）
     case 'range':
@@ -161,7 +178,7 @@ app.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-act="en
 
 wide.addEventListener('change', () => {
   // Foldを開閉したときの切り替え
-  if (wide.matches && ui.detailOpen) popLayer();
+  if (wide.matches && !isTableOpen() && ui.detailOpen) closeDetailLayer();
   render();
 });
 

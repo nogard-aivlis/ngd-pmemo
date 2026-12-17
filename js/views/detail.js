@@ -5,6 +5,7 @@ import { handHTML } from '../cards.js';
 import { hhLineHTML } from '../hh.js';
 import { icon } from '../icons.js';
 import { infoButtonHTML } from './info.js';
+import { hasStats, statsTableHTML } from '../track.js';
 
 const md = (t) => { if (!t) return ''; const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
 const newer = (a, b) => (b.at || 0) - (a.at || 0);
@@ -124,6 +125,7 @@ export function detailHTML(p) {
           ${traits.length ? `<ul class="traits">${traits.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
         </div>
         ${section({ key: 'app', title: '外見', body: textBody(p.appearance, '未入力'), textField: 'appearance' })}
+        ${hasStats(p.stats) ? section({ key: 'vpip', title: 'VPIP / PFR / 3bet', body: statsTableHTML(p.stats) }) : ''}
         ${section({ key: 'rfi', title: 'RFI', body: rfiRows(p), addKind: 'rfi', range: { scene: 'rfi' } })}
         ${section({ key: 'cc', title: 'cc', body: ccRows(p, false), addKind: 'coldcall', range: { scene: 'vsrfi', kind: 'cc' } })}
         ${section({ key: 'cc3', title: '3cc', body: ccRows(p, true), addKind: 'coldcall', three: true, range: { scene: 'vsrfi', kind: '3cc' } })}

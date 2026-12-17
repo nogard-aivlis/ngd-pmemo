@@ -8,6 +8,7 @@ import { rangeImageBlob } from '../rangeImage.js';
 import { rangeMarks, markLegend, symbolSVG } from '../rangeData.js';
 import { ACTS, SCENES, sceneOf, rangeKey, handName, getCells, saveCells, actionPercents, ACT_BITS, CELLS, combos, topCells, ALL_POS, posColors, combinedCells, LIGHT_POS_COLORS, inheritedCells, mergeCell, hasCascade } from '../range.js';
 import { infoButtonHTML } from './info.js';
+import { statRates, statText } from '../track.js';
 
 const ACT_CLASS = ['a-r', 'a-c', 'a-f']; // レイズ系・コール系・フォールド
 const ACT_COLOR = ['var(--act-r)', 'var(--act-c)', 'var(--act-f)'];
@@ -134,6 +135,14 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
     return ACTS.map((a, k) => `<span class="rg-pc ${ACT_CLASS[k]}"><i></i>${esc(a)} <b>${pc[k].toFixed(1)}%</b></span>`).join('');
   };
 
+  // 計測卓の数字：RFI・vsRFI の各ポジションのタブで、その席の数字だけ（全体・統合・vs3bet・iso は出さない。その席を数えていなければ出さない）
+  const statsHTML = () => {
+    if (isAll() || (sc.id !== 'rfi' && sc.id !== 'vsrfi')) return '';
+    const r = statRates(p.stats, ps);
+    if (!r.hands) return '';
+    return `<div class="rg-stat"><span class="rg-st-k">VPIP / PFR / 3bet</span><span class="rg-st-i"><em>${esc(ps)}</em><b>${statText(r)}</b><small>（${r.hands}ハンド）</small></span></div>`;
+  };
+
   // 斜め：表を傾けると上に余白ができるので、その分を詰める（画面の幅が変わったときも）
   function fitTilt() {
     const grid = document.getElementById('rg-grid');
@@ -160,6 +169,7 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
             <div class="rg-wrap">
               <div class="rg-scenes">${SCENES.map((s) => `<button class="rg-scene ${s.id === sc.id ? 'on' : ''}" data-act="scene" data-v="${s.id}">${esc(s.label)}</button>`).join('')}</div>
               <div class="rg-tabs">${tabs().map((x) => `<button class="rg-tab ${x.id === ALL_POS ? 'rg-tab-all' : ''} ${x.id === ps ? 'on' : ''}" data-act="pos" data-v="${x.id}">${esc(x.label)}</button>`).join('')}</div>
+              ${statsHTML()}
               <div class="rg-pcs" id="rg-pcs">${percentsHTML()}</div>
               ${hasView() ? `<div class="rg-view"><span>表示</span><span class="rg-view-seg">${VIEWS.map((x) => `<button class="${x.id === curView() ? 'on' : ''}" data-act="view" data-v="${x.id}">${x.label}</button>`).join('')}</span></div>` : ''}
               ${isAll() ? `<div class="rg-poslg">${posColors(sc).map((x) => `<span><i style="background:${x.color}"></i>${esc(x.label)}</span>`).join('')}</div>` : ''}

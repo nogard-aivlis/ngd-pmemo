@@ -15,12 +15,26 @@ window.addEventListener('popstate', () => {
   if (top) top.onClose();
 });
 
-/** 戻るボタンで閉じられるレイヤーを開く */
+/** 戻るボタンで閉じられるレイヤーを開く（戻り値は dropLayer で使う） */
 export function pushLayer(onClose) {
-  layers.push({ onClose });
+  const entry = { onClose };
+  layers.push(entry);
   // history.back() の処理待ち中は、終わってから pushState する
   if (ignorePop > 0) pendingPush++;
   else history.pushState({}, '');
+  return entry;
+}
+/**
+ * 指定したレイヤーをコードから閉じる（一番上でなくてもよい。onClose は呼ばない）。
+ * 履歴の項目はどれも同じなので、1つ戻せば数が合う。
+ * 2画面表示で、右の計測卓と左の画面を別々に閉じられるようにするため
+ */
+export function dropLayer(entry) {
+  const i = layers.lastIndexOf(entry);
+  if (i < 0) return;
+  layers.splice(i, 1);
+  ignorePop++;
+  history.back();
 }
 /** コードからレイヤーを閉じる（履歴も戻す）。run=false なら onClose を呼ばない */
 export function popLayer({ run = true } = {}) {
@@ -39,11 +53,12 @@ const root = () => document.getElementById('modal-root');
  * kind: 'sheet' | 'dialog' | 'page'
  * render(el, close) で中身を描画。戻り値 close()
  * guard: 閉じる前に呼ばれ、false を返すと閉じない（未保存の確認など）
+ * cls: overlay に足すクラス（画面ごとの配置の調整用）
  * close({ force:true }) で guard を無視して閉じる
  */
-export function openSheet({ kind = 'sheet', render, onClose, guard }) {
+export function openSheet({ kind = 'sheet', render, onClose, guard, cls = '' }) {
   const wrap = document.createElement('div');
-  wrap.className = `overlay overlay-${kind}`;
+  wrap.className = `overlay overlay-${kind} ${cls}`.trim();
   wrap.innerHTML = `<div class="${kind}" role="dialog"></div>`;
   const panel = wrap.firstElementChild;
   root().appendChild(wrap);
@@ -59,15 +74,17 @@ export function openSheet({ kind = 'sheet', render, onClose, guard }) {
     onClose?.();
   };
   // 戻るボタンで閉じられたとき
+  let layer = null;
   const onPop = async () => {
+    layer = null;
     if (!guard) return destroy();
     busy = true;
     const ok = await guard();
     busy = false;
     if (ok) destroy();
-    else pushLayer(onPop);
+    else layer = pushLayer(onPop);
   };
-  pushLayer(onPop);
+  layer = pushLayer(onPop);
   const close = async ({ force = false } = {}) => {
     if (closed || busy) return;
     if (!force && guard) {
@@ -76,7 +93,7 @@ export function openSheet({ kind = 'sheet', render, onClose, guard }) {
       busy = false;
       if (!ok) return;
     }
-    popLayer({ run: false });
+    if (layer) { dropLayer(layer); layer = null; }
     destroy();
   };
   wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); });
@@ -84,11 +101,12 @@ export function openSheet({ kind = 'sheet', render, onClose, guard }) {
   return close;
 }
 
-export function confirmDialog({ title, message = '', okText = 'OK', danger = false, alert = false }) {
+export function confirmDialog({ title, message = '', okText = 'OK', danger = false, alert = false, cls = '' }) {
   return new Promise((resolve) => {
     let result = false;
     openSheet({
       kind: 'dialog',
+      cls,
       onClose: () => resolve(result),
       render(el, close) {
         el.innerHTML = `
@@ -113,13 +131,17 @@ export function confirmDialog({ title, message = '', okText = 'OK', danger = fal
 }
 
 let toastTimer;
-export function toast(msg) {
+/** 短いメッセージ。at={x,y} を渡すとその位置（画面上の座標が中心）に出す */
+export function toast(msg, { at = null } = {}) {
   let t = document.getElementById('toast');
   if (!t) {
     t = document.createElement('div');
     t.id = 'toast';
     document.body.appendChild(t);
   }
+  t.style.left = at ? `${at.x}px` : '';
+  t.style.top = at ? `${at.y - 18}px` : '';
+  t.style.bottom = at ? 'auto' : '';
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(toastTimer);
@@ -127,11 +149,12 @@ export function toast(msg) {
 }
 
 /** 1行入力のダイアログ。キャンセル時は null */
-export function promptDialog({ title, value = '', placeholder = '', okText = 'OK' }) {
+export function promptDialog({ title, value = '', placeholder = '', okText = 'OK', cls = '' }) {
   return new Promise((resolve) => {
     let result = null;
     openSheet({
       kind: 'dialog',
+      cls,
       onClose: () => resolve(result),
       render(el, close) {
         el.innerHTML = `

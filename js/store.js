@@ -52,6 +52,8 @@ export const PF_LABEL = { o: 'オリジナル', c: 'コーラー' };
                // side：v39 までの IP / OOP の記録で席が分からないものだけ持つ（表示用。席を選んで保存すると消える）
      tbView: 'ratio' | 'amount',   // 一覧の3bet表示（倍率／額）。未設定は倍率
      hh:       [{ id, situation, multiway, heroPos, pfAction, villainPos:[...], board:[], cards:[], action, note, at }],
+     stats: { ポジション: { h, v, p, to, t } },   // 計測卓で数えた回数（v42〜）。ポジションは EP〜BB と STR（ストラドル）
+               // h：数えたハンド数（BB・ストラドルのウォークは数えない）、v：VPIP、p：PFR、to：3bet の機会、t：3bet
      createdAt, updatedAt
    }],
    affiliations: [{ id, name }],   // 配列順 = 表示順
@@ -59,6 +61,8 @@ export const PF_LABEL = { o: 'オリジナル', c: 'コーラー' };
    rates:        [{ id, sb, bb, ante }],
    defaultRateId,
    history:      [{ day:'YYYY-MM-DD', playerId, at }],  // 同じ日・同じ人は1件
+   me:    { name, stats },   // 自分（計測卓で自分も数える。stats はプレイヤーと同じ形）
+   table: 計測卓の状態（js/track.js の newTable() を参照。営業日が変わったら作り直す） | null
    settings: { dayStartHour, tagFilter:[tagId...], lastBackupAt, backupNotify,
                rangeView:'flat'|'step'|'tilt'（統合レンジ表の表示：平面・段差・斜め） }
    lastBackupAt：最後に「共有して保存」した時刻（ダウンロードは数えない）
@@ -76,6 +80,8 @@ export function defaultState() {
     rates: [{ id: 'r_default', sb: 100, bb: 200, ante: 0 }],
     defaultRateId: 'r_default',
     history: [],
+    me: { name: '自分', stats: {} },
+    table: null,
     settings: { dayStartHour: 5, tagFilter: [], lastBackupAt: null, backupNotify: false, rangeView: 'flat' },
   };
 }
@@ -128,7 +134,7 @@ export function migrate(raw) {
   delete s.settings.sort;
   s.players = (s.players || []).map((p) => ({
     affiliationIds: [], tagIds: [], traits: ['', '', ''], appearance: '', memo: '',
-    seatedDay: null, rfi: [], coldcall: [], threebet: [], hh: [], ranges: {}, createdAt: null, updatedAt: null,
+    seatedDay: null, rfi: [], coldcall: [], threebet: [], hh: [], ranges: {}, stats: {}, createdAt: null, updatedAt: null,
     ...p,
   }));
   s.players.forEach((p) => p.threebet.forEach((e) => {
@@ -146,6 +152,12 @@ export function migrate(raw) {
     if (!Array.isArray(h.villainPos)) h.villainPos = h.villainPos ? [h.villainPos] : [];
     if (h.multiway == null) h.multiway = false;
   }));
+  // v42：計測卓（自分のデータ・卓の状態）。卓の中身は使うときに track.js の ensureTable() で確かめる
+  s.me = { name: '自分', stats: {}, ...(raw?.me || {}) };
+  if (!s.me.stats || typeof s.me.stats !== 'object') s.me.stats = {};
+  if (typeof s.me.name !== 'string' || !s.me.name.trim()) s.me.name = '自分'; // 名前の初期値は「自分」
+  s.players.forEach((p) => { if (!p.stats || typeof p.stats !== 'object') p.stats = {}; });
+  if (s.table && typeof s.table !== 'object') s.table = null;
   if (!s.rates?.length) { s.rates = d.rates; s.defaultRateId = d.defaultRateId; }
   if (!s.rates.some((r) => r.id === s.defaultRateId)) s.defaultRateId = s.rates[0].id;
   return s;
@@ -240,6 +252,7 @@ export function toggleSeated(p) {
 export function deletePlayer(id) {
   state.players = state.players.filter((p) => p.id !== id);
   state.history = state.history.filter((h) => h.playerId !== id);
+  if (state.table?.seats) state.table.seats = state.table.seats.map((st) => (st?.kind === 'player' && st.id === id ? null : st));
   commit();
 }
 
