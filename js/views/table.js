@@ -5,7 +5,7 @@ import { esc, fmtRatio, rateLabel, compareRate } from '../format.js';
 import { cardHTML } from '../cards.js';
 import { icon } from '../icons.js';
 import { openSheet, toast, confirmDialog, pushLayer, dropLayer } from '../ui.js';
-import { ensureTable, layout, actOf, cycleAct, nextHand, undoHand, seatName, UNDO_MAX, sit, sitAnon, leave, setAway, setButton, anonToPlayer, resize, statRates, myLabel, isTmp, tmpCount, applyScan, raiseFlow, tableRate, setTableRate } from '../track.js';
+import { ensureTable, layout, actOf, cycleAct, nextHand, undoHand, seatName, UNDO_MAX, sit, sitAnon, leave, setAway, setButton, anonToPlayer, resize, resetTable, statRates, myLabel, isTmp, tmpCount, applyScan, raiseFlow, tableRate, setTableRate } from '../track.js';
 import { openCardPicker } from './cardPicker.js';
 import { infoButtonHTML } from './info.js';
 import { openEditor } from './editor.js';
@@ -82,7 +82,7 @@ const bbText = (amt, rate) => (amt && rate?.bb ? `${fmtRatio(amt / rate.bb)}bb` 
 function pillHTML(t, need, rate, on) {
   const amt = Number(t.amts[need.seat]) || 0;
   const resp = t.resp[need.seat];
-  const a = amt ? bbText(amt, rate) || amt.toLocaleString() : '額 ?';
+  const a = amt ? amt.toLocaleString() : '額 ?'; // 入れた額そのまま（v46〜。bb の倍率は数字入力の中に出す）
   const b = need.resp ? (resp ? `${respLabel(need)}→${respText(need, resp)}` : `${respLabel(need)}に ?`) : '';
   const done = amt && (!need.resp || resp);
   return `<button class="tk-pill ${done ? 'is-done' : ''} ${on ? 'is-on' : ''}" data-pill="${need.seat}">${esc(a)}${b ? `・${esc(b)}` : ''}</button>`;
@@ -207,6 +207,7 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
           <header class="page-bar">
             <button class="ic" data-act="close" aria-label="閉じる">${icon.close}</button>
             <h1>計測卓</h1>
+            <button class="tk-reset" data-act="reset">リセット</button>
             <span class="tk-size" role="group" aria-label="席の数"><button class="${t.size === 9 ? 'on' : ''}" data-act="size" data-v="9">9人</button><button class="${t.size === 10 ? 'on' : ''}" data-act="size" data-v="10">10人</button></span>
             ${infoButtonHTML('only-narrow', 'table')}
           </header>
@@ -451,6 +452,21 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
         });
       };
 
+      // 卓を全部リセット（席の数とレートは残す）
+      const resetAll = async () => {
+        const t = ensureTable();
+        const anon = Object.values(t.anons || {}).some((x) => Object.keys(x.stats || {}).length || x.hh?.length || x.rfi?.length || x.coldcall?.length || x.threebet?.length);
+        const ok = await confirmDialog({
+          title: '卓を全部リセットしますか？',
+          message: `全員を離席にして、ボタン・ストラドル・入力中のアクションと額・ボード・「戻る」の記録・今日のハンド数を消します。${anon ? '名前なしの人の計測・記録・HH も消えます。' : ''}プレイヤーに数えた数字と作った記録はそのまま残ります。席の数とレートは変わりません。`,
+          okText: 'リセット', danger: true, cls: 'tk-side',
+        });
+        if (!ok) return;
+        closePad();
+        resetTable(ensureTable()); save();
+        say('卓をリセットしました');
+      };
+
       /** 小さな数字入力のボタン */
       const onPad = (e) => {
         const t = ensureTable();
@@ -544,6 +560,7 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
             });
             break;
           case 'size': changeSize(Number(b.dataset.v)); break;
+          case 'reset': resetAll(); break;
           case 'hh':
             // 1つ前のハンドの HH を入力（オリジナル・コーラーを卓の人から選ぶ）
             if (t.seats.filter(Boolean).length < 2) { say('卓に2人以上座らせてください'); break; }

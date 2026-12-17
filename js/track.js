@@ -105,15 +105,15 @@ export function actOf(t, i, L = layout(t)) {
   if (i !== L.big) return a;
   const raised = L.order.some((j) => j !== i && rawAct(t, j, L) === 'r');
   if (a === 'x' && raised) return 'f';
-  if (a === 'c' && !raised) return 'x';
+  if ((a === 'c' || a === 'f') && !raised) return 'x'; // raise がなければ call も fold もチェック
   return a;
 }
 
-/** タップでアクションを切り替える：fold → call → raise → fold（最後に動く強制ベットの席は check → call → raise → check） */
+/** タップでアクションを切り替える：fold → raise → call → fold（最後に動く強制ベットの席は check → raise → call → fold → check。v46〜） */
 export function cycleAct(t, i) {
   const L = layout(t);
   if (!L.labels[i]) return;
-  const seq = i === L.big ? ['x', 'c', 'r'] : ['f', 'c', 'r'];
+  const seq = i === L.big ? ['x', 'r', 'c', 'f'] : ['f', 'r', 'c'];
   const cur = rawAct(t, i, L);
   t.acts[i] = seq[(Math.max(0, seq.indexOf(cur)) + 1) % seq.length];
 }
@@ -427,6 +427,17 @@ export function confirmTmp(t, aid, to, { addApp = false } = {}) {
 export function leave(t, i) { t.seats[i] = null; clearSeatInput(t, i); }
 /** 席の入力中のアクション・額・3bet への行動を消す */
 function clearSeatInput(t, i) { delete t.acts[i]; if (t.amts) delete t.amts[i]; if (t.resp) delete t.resp[i]; }
+
+/**
+ * 卓を全部リセットする（v46〜）：全席を空席に、ボタン・ストラドル・ワンビッグ・入力中のもの・「戻る」の記録・今日のハンド数・名前なしの人の仮データを消す。
+ * 席の数とレートは残す。プレイヤーに数えた数字・作った記録はそのまま
+ */
+export function resetTable(t) {
+  const n = newTable(t.size);
+  if (t.rate) n.rate = t.rate;
+  state.table = n;
+  return n;
+}
 
 /** 一時離席・再着席 */
 export function setAway(t, i, away) {
