@@ -4,10 +4,11 @@ import { state, commit, findPlayer, isSeated, affName } from '../store.js';
 import { esc } from '../format.js';
 import { icon } from '../icons.js';
 import { openSheet, toast, confirmDialog } from '../ui.js';
-import { ensureTable, layout, actOf, cycleAct, nextHand, undoHand, seatName, UNDO_MAX, sit, sitAnon, leave, setAway, setButton, anonToPlayer, resize, statRates, myLabel } from '../track.js';
+import { ensureTable, layout, actOf, cycleAct, nextHand, undoHand, seatName, UNDO_MAX, sit, sitAnon, leave, setAway, setButton, anonToPlayer, resize, statRates, myLabel, isTmp, tmpCount, applyScan } from '../track.js';
 import { infoButtonHTML } from './info.js';
 import { openEditor } from './editor.js';
 import { openHHAuto } from './hhAuto.js';
+import { chooseImage, scanTableImage, openConfirm, confirmAllSingle } from './tableScan.js';
 
 const collator = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' });
 
@@ -28,31 +29,46 @@ const dealerSVG = () => {
   </svg>`;
 };
 
-/** 名前の先頭2文字（自分は「自分」、名前なしは「？」） */
-const shortName = (s) => (s.kind === 'me' ? '自分' : s.kind === 'anon' ? '？' : [...seatName(s)].slice(0, 2).join(''));
+/** 名前の先頭2文字（自分は「自分」、名前なしは「？」。スクショから読んだ名前があればその先頭2文字） */
+const shortName = (s) => (s.kind === 'me' ? '自分' : [...seatName(s)].slice(0, 2).join(''));
+
+/** 仮の席の印：候補1人＝仮、2人以上＝N人、なし＝未登録、読めなかった＝？ */
+function tmpBadge(t, s) {
+  if (!isTmp(t, s)) return '';
+  const m = t.anons[s.aid].tmp;
+  const n = m.cands.length;
+  const txt = m.unread ? '？' : n === 1 ? '仮' : n > 1 ? `${n}人` : '未登録';
+  return `<span class="tk-tmp-tag">${txt}</span>`;
+}
 
 function seatHTML(t, i, L) {
   const s = t.seats[i];
   const no = `<i class="tk-no">${i + 1}</i>`;
+  const tmp = isTmp(t, s) ? 'is-tmp' : '';
   if (!s) return `<button class="tk-seat is-empty" data-seat="${i}">${no}<span>空席 ＋</span></button>`;
   if (s.away) {
-    return `<button class="tk-seat is-away ${s.kind === 'me' ? 'is-me' : ''}" data-seat="${i}">
-      <span class="tk-r1">${no}<b>${esc(shortName(s))}</b></span><span class="tk-r2"><em class="tk-pos"></em><span class="tk-act tk-a-away">離席</span></span></button>`;
+    return `<button class="tk-seat is-away ${s.kind === 'me' ? 'is-me' : ''} ${tmp}" data-seat="${i}">
+      <span class="tk-r1">${no}<b>${esc(shortName(s))}</b></span><span class="tk-r2"><em class="tk-pos"></em><span class="tk-act tk-a-away">離席</span></span>${tmpBadge(t, s)}</button>`;
   }
   const pos = L.labels[i] || '';
   const a = L.ok ? actOf(t, i, L) : null;
-  return `<button class="tk-seat ${a ? `tk-s-${a}` : ''} ${s.kind === 'me' ? 'is-me' : ''}" data-seat="${i}">
+  return `<button class="tk-seat ${a ? `tk-s-${a}` : ''} ${s.kind === 'me' ? 'is-me' : ''} ${tmp}" data-seat="${i}">
     <span class="tk-r1">${no}<b>${esc(shortName(s))}</b></span>
     <span class="tk-r2"><em class="tk-pos">${esc(pos)}</em>${a ? `<span class="tk-act tk-a-${a}">${ACT_TEXT[a]}</span>` : ''}</span>
+    ${tmpBadge(t, s)}
   </button>`;
 }
 
 // 開いている計測卓を閉じる関数（2画面表示で、左の一覧からプレイヤーを開いたときに閉じる）
 let closeCurrent = null;
+let scanCurrent = null; // 開いている卓で画像を読み取る関数
 export const isTableOpen = () => !!closeCurrent;
 export function closeTable() { closeCurrent?.(); }
 
-/** onToggle：開いた・閉じたときに呼ぶ（2画面表示の左側を1画面の動きに切り替えるため） */
+/**
+ * onToggle：開いた・閉じたときに呼ぶ（2画面表示の左側を1画面の動きに切り替えるため）
+ * scan：開いたらすぐ読み取る画像（共有メニューから受け取ったとき）
+ */
 // ---------- 卓から開くシート（2画面表示では右側＝卓の上に出す：.tk-side） ----------
 /**
  * 一覧から1つ選ぶシート。rows：[{ v, label, sub?, cls? } | { sep: '見出し' }]。選んだら onPick(v)
@@ -92,7 +108,13 @@ const statsHead = (stats) => {
     <div><b>${f(r.tb)}</b><small>3bet</small></div><div><b>${r.hands}</b><small>ハンド</small></div></div>`;
 };
 const statsOfSeat = (t, s) => (s.kind === 'me' ? state.me.stats : s.kind === 'anon' ? t.anons[s.aid]?.stats : findPlayer(s.id)?.stats) || {};
-const fullName = (s) => (s.kind === 'anon' ? '名前なし' : s.kind === 'me' ? myLabel() : seatName(s));
+const fullName = (s) => {
+  if (s.kind === 'me') return myLabel();
+  if (s.kind !== 'anon') return seatName(s);
+  const a = state.table?.anons?.[s.aid];
+  if (a?.tmp) return a.tmp.unread ? '仮（名前を読めませんでした）' : `仮：${a.tmp.text}`;
+  return a?.name ? `名前なし（${a.name}）` : '名前なし';
+};
 
 /** 卓に座っていないプレイヤー（seatedOnly：今日の同卓者だけ） */
 function freePlayers(t, seatedOnly) {
@@ -101,12 +123,12 @@ function freePlayers(t, seatedOnly) {
 }
 const playerRow = (p) => ({ v: `p:${p.id}`, html: `${isSeated(p) ? '<b class="pp-star">★</b>' : ''}${esc(p.name)}`, sub: p.affiliationIds.map(affName).join('・') });
 
-export function openTable({ onToggle } = {}) {
-  if (closeCurrent) return;
+export function openTable({ onToggle, scan: scanBlob = null, openDetail = null } = {}) {
+  if (closeCurrent) { if (scanBlob) scanCurrent?.(scanBlob); return; }
   openSheet({
     kind: 'page',
     cls: 'tk-overlay', // 2画面表示では右側だけに出す（左は1画面のときと同じ動き）
-    onClose: () => { closeCurrent = null; onToggle?.(); },
+    onClose: () => { closeCurrent = null; scanCurrent = null; onToggle?.(); },
     render(el, close) {
       closeCurrent = close;
       setTimeout(() => onToggle?.(), 0);
@@ -131,6 +153,7 @@ export function openTable({ onToggle } = {}) {
             <div class="tk-felt"><span>NGD<br>P-Memo</span></div>
             <div class="tk-hands">今日 ${t.hands}ハンド</div>
             <button class="tk-hh" data-act="hh" aria-label="HHを入力"><span class="hh-btn"><span>HH</span></span>入力</button>
+            <button class="tk-cam" data-act="cam" aria-label="スクショから名前を読み取る">${icon.camera}</button>
             ${t.button == null ? '<div class="tk-hint">席を長押しして「ここをボタンにする」でボタンの位置を決めてください</div>' : ''}
             <div class="tk-dealer-wrap" data-slot="D">${dealerSVG()}</div>
             ${t.seats.map((_, i) => seatHTML(t, i, L)).join('')}
@@ -138,6 +161,7 @@ export function openTable({ onToggle } = {}) {
             ${L.ok ? Object.entries(COINS).map(([pos, n]) => { const i = L.labels.indexOf(pos); return i >= 0 ? `<span class="tk-coins" data-for="${i}">${'<i></i>'.repeat(n)}</span>` : ''; }).join('') : ''}
           </div>
           <div class="tk-bottom">
+            ${tmpCount(t) ? `<div class="tk-tmpbar"><span>仮の席 <b>${tmpCount(t)}</b></span><button class="btn btn-sm" data-act="tmp-all">候補1人を全部確定</button><button class="btn btn-sm btn-primary" data-act="tmp-one">1つずつ確定</button></div>` : ''}
             <div class="tk-checks">
               <label><input type="checkbox" data-act="straddle" ${t.straddle ? 'checked' : ''}>ストラドル</label>
               <label><input type="checkbox" data-act="onebig" ${t.oneBig ? 'checked' : ''}>ワンビッグ</label>
@@ -226,10 +250,13 @@ export function openTable({ onToggle } = {}) {
       const save = () => { commit(); draw(); };
 
       /** 席のメニュー：空席は座らせる・ボタン、人がいる席は詳細の数字と、ボタン・一時離席・離席（名前なしは登録・付け替え） */
-      const seatMenu = (i) => {
+      const confirmOpts = { onDone: () => save(), openDetail, seatMenu: (k, plain) => seatMenu(k, plain) };
+      const seatMenu = (i, plain = false) => {
         const t = ensureTable();
         const s = t.seats[i];
         const L = layout(t);
+        // 仮の席は確定のシート（plain：確定のシートの「席のメニュー」から開いたとき）
+        if (!plain && isTmp(t, s)) { openConfirm({ aid: s.aid, ...confirmOpts }); return; }
         const btnRow = t.button === i ? [] : [{ v: 'button', label: s && !s.away ? 'ここをボタンにする' : 'ここをボタンにする（デッドボタン）' }];
         if (!s) {
           const seated = freePlayers(t, true);
@@ -251,6 +278,7 @@ export function openTable({ onToggle } = {}) {
           ...btnRow,
           { v: s.away ? 'back' : 'away', label: s.away ? '再着席' : '一時離席' },
           { v: 'leave', label: '離席（席を空ける）', cls: 'tk-m-danger' },
+          ...(isTmp(t, s) ? [{ sep: '仮の席' }, { v: 'confirm', label: '確定する（候補から選ぶ）' }] : []),
           ...(s.kind === 'anon' ? [{ sep: '名前なしの人' }, { v: 'register', label: '新しく登録する' }, { v: 'attach', label: '登録済みのプレイヤーに付け替える' }] : []),
         ];
         pickSheet({
@@ -282,6 +310,7 @@ export function openTable({ onToggle } = {}) {
         const s = t.seats[i];
         if (!s) return;
         if (v === 'button') { setButton(t, i); save(); return; }
+        if (v === 'confirm' && isTmp(t, s)) { openConfirm({ aid: s.aid, ...confirmOpts }); return; }
         if (v === 'away') { setAway(t, i, true); save(); return; }
         if (v === 'back') { setAway(t, i, false); save(); return; }
         if (v === 'leave') {
@@ -294,7 +323,7 @@ export function openTable({ onToggle } = {}) {
         }
         if (v === 'register' && s.kind === 'anon') {
           const aid = s.aid;
-          openEditor({ onSaved: (id) => { anonToPlayer(ensureTable(), aid, id); save(); } });
+          openEditor({ presetName: t.anons?.[aid]?.name || '', onSaved: (id) => { anonToPlayer(ensureTable(), aid, id); save(); } });
           return;
         }
         if (v === 'attach' && s.kind === 'anon') {
@@ -364,6 +393,13 @@ export function openTable({ onToggle } = {}) {
             if (t.seats.filter(Boolean).length < 2) { say('卓に2人以上座らせてください'); break; }
             openHHAuto({ table: true });
             break;
+          case 'cam': chooseImage((f) => scan(f)); break;
+          case 'tmp-all': { const n = confirmAllSingle(); if (n) { save(); say(`${n}人を確定しました`); } break; }
+          case 'tmp-one': {
+            const k = t.seats.findIndex((x) => isTmp(t, x));
+            if (k >= 0) openConfirm({ aid: t.seats[k].aid, chain: true, ...confirmOpts });
+            break;
+          }
         }
       });
       el.addEventListener('change', (e) => {
@@ -374,7 +410,34 @@ export function openTable({ onToggle } = {}) {
         if (b.dataset.act === 'straddle') { t.straddle = b.checked; t.acts = {}; save(); }
         if (b.dataset.act === 'onebig') { t.oneBig = b.checked; t.acts = {}; save(); }
       });
+      // スクショを読み取り、「卓に反映」で全員を仮で座らせる
+      const applyResult = async (seats) => {
+        const t = ensureTable();
+        const n = seats.length;
+        if (n !== t.size) {
+          const ok = await confirmDialog({ title: `${n}人卓に切り替えますか？`, message: `スクショは${n}人卓です。計測卓を${n}人卓にして反映します（入力中のアクションと「戻る」の記録は消えます）。`, okText: '切り替えて反映', cls: 'tk-side' });
+          if (!ok) return;
+          resize(t, n, t.size - 1);
+        } else {
+          const others = t.seats.filter((x) => x && x.kind !== 'me' && !isTmp(t, x));
+          if (others.length) {
+            const lost = others.some((x) => x.kind === 'anon' && (statRates(t.anons[x.aid]?.stats).hands > 0 || t.anons[x.aid]?.hh?.length));
+            const ok = await confirmDialog({
+              title: '卓の人を入れ替えますか？',
+              message: `今座っている${others.length}人は、スクショの内容に入れ替わります。${lost ? '登録していない名前なしの人の計測と HH は使えなくなります。' : '数えた数字はそのまま残ります。'}`,
+              okText: '入れ替える', cls: 'tk-side',
+            });
+            if (!ok) return;
+          }
+        }
+        applyScan(ensureTable(), seats);
+        save();
+        if (tmpCount(ensureTable())) say('仮で座らせました。席を長押しするか、下のボタンで確定してください');
+      };
+      const scan = (blob) => scanTableImage(blob, { onApply: applyResult });
+      scanCurrent = scan;
       draw();
+      if (scanBlob) setTimeout(() => scan(scanBlob), 0);
     },
   });
 }

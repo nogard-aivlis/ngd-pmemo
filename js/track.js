@@ -1,6 +1,6 @@
 // 計測卓：席・ボタン・プリフロップの最初のアクションから VPIP / PFR / 3bet を数える
 // 画面は views/table.js。ここは計算と卓の操作、計測の表示用の文字・表（commit は呼ぶ側で行う）
-import { state, businessDay, findPlayer } from './store.js';
+import { state, businessDay, findPlayer, cleanAppNames } from './store.js';
 import { esc } from './format.js';
 import { hasSame } from './dedup.js';
 
@@ -20,7 +20,11 @@ const BACK_POS = ['CO', 'HJ', 'LJ', 'MP'];
    straddle: ストラドルあり（外すまで続く）
    oneBig:   ワンビッグ（SB なし。「次へ」で外れる）
    acts:     { 席の index: 'f' | 'c' | 'r' | 'x' }（入力中のハンド。最初のアクションだけ）
-   anons:    { aid: { stats, hh? } }（名前なしの人の計測と HH。営業日が変わると消える。登録・付け替えでプレイヤーに移す）
+   anons:    { aid: { stats, hh?, name?, tmp? } }（名前なしの人の計測と HH。営業日が変わると消える。登録・付け替えでプレイヤーに移す）
+             name：スクショから読んだ名前（未登録の人。表示は「名前なし（name）」。v44〜）
+             tmp：スクショから読んで「仮」で座らせた人（確定するまで。v44〜）
+                  { text（読んだ名前）, unread（読めなかった）, cands:[候補], similar:[似ている名前の候補] }
+                  候補 = { who:{ kind:'player', id } | { kind:'me' }, why:'name'|'app'|'similar'|'seat', by? }
    undo:     [{ button, oneBig, straddle, acts, rows:[{ seat, who, pos, act, d }] }]（新しいものが最後。5回まで）
              rows はプリフロップのアクション順。HH の入力（1つ前のハンド）にも使う（seat・act・straddle は v43〜）
    hands:    今日数えたハンド数
@@ -219,11 +223,85 @@ export function sit(t, i, who) {
   }
 }
 
+const newAid = () => 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
 /** 名前なしの人を新しく追加して座らせる */
 export function sitAnon(t, i) {
-  const aid = 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  const aid = newAid();
   sit(t, i, { kind: 'anon', aid });
   return aid;
+}
+
+// ---------- スクショから読んだ人（仮の席） ----------
+/** 仮の席か */
+export const isTmp = (t, s) => s?.kind === 'anon' && !!t.anons[s.aid]?.tmp;
+/** 仮の席の数 */
+export const tmpCount = (t) => t.seats.filter((s) => isTmp(t, s)).length;
+
+/**
+ * スクショから読んだ内容で卓を入れ替える（全員「仮」で座らせる。自分はアプリ上の名前などで見つかった席の候補に入る）
+ * seats：[{ text, empty, unread, exact:[候補], similar:[候補] }]（席の数は t.size と同じにしてから呼ぶ）
+ * 自分が見つからなかったとき：今の自分の席が空席なら自分はそのまま、人がいればその席の「似ている名前」に自分を入れる
+ */
+export function applyScan(t, seats) {
+  const meAt = t.seats.findIndex((s) => s?.kind === 'me');
+  const meFound = seats.some((st) => st.exact?.some((c) => c.who.kind === 'me'));
+  // 前に読んだ仮の人で、まだ何も数えていない人は消す（座っていない名前なしの記録が増えないように）
+  for (const s of t.seats) {
+    const a = s?.kind === 'anon' && t.anons[s.aid];
+    if (a?.tmp && !sumStats(a.stats).h && !a.hh?.length) delete t.anons[s.aid];
+  }
+  const out = Array(t.size).fill(null);
+  seats.forEach((st, i) => {
+    if (i >= t.size || st.empty) return;
+    const similar = [...(st.similar || [])];
+    if (!meFound && i === meAt) similar.push({ who: { kind: 'me' }, why: 'seat' });
+    const aid = newAid();
+    t.anons[aid] = { stats: {}, name: st.text || null, tmp: { text: st.text || '', unread: !!st.unread, cands: [...(st.exact || [])], similar } };
+    out[i] = { kind: 'anon', aid };
+  });
+  if (!meFound && meAt >= 0 && meAt < t.size && !out[meAt]) out[meAt] = { kind: 'me' };
+  t.seats = out;
+  t.acts = {};
+  if (t.button != null && t.button >= t.size) t.button = null;
+}
+
+/** 名前なしの人の計測を自分に移す（自分の席にする。HH は自分には保存しないので捨てる） */
+export function anonToMe(t, aid) {
+  const a = t.anons[aid];
+  if (!a) return false;
+  for (const [pos, d] of Object.entries(a.stats)) addStats(state.me.stats, pos, d, 1);
+  for (const u of t.undo) for (const r of u.rows) if (r.who?.kind === 'anon' && r.who.aid === aid) r.who = { kind: 'me' };
+  const i = t.seats.findIndex((s) => s?.kind === 'anon' && s.aid === aid);
+  const away = i >= 0 && t.seats[i].away;
+  if (i >= 0) { sit(t, i, { kind: 'me' }); if (away) t.seats[i].away = true; }
+  delete t.anons[aid];
+  return true;
+}
+
+/**
+ * 仮の席を確定する
+ * to：{ kind:'player', id } | { kind:'me' } | { kind:'anon' }（名前なし・未登録のまま） | { kind:'empty' }（空席にする）
+ * addApp：読んだ名前を、その人のアプリ上の名前に足す
+ */
+export function confirmTmp(t, aid, to, { addApp = false } = {}) {
+  const a = t.anons[aid];
+  if (!a?.tmp) return false;
+  const text = a.tmp.text;
+  if (addApp && text) {
+    const target = to.kind === 'me' ? state.me : to.kind === 'player' ? findPlayer(to.id) : null;
+    if (target) target.appNames = cleanAppNames([...(target.appNames || []), text]);
+  }
+  if (to.kind === 'player') return anonToPlayer(t, aid, to.id);
+  if (to.kind === 'me') return anonToMe(t, aid);
+  if (to.kind === 'anon') { delete a.tmp; return true; }
+  if (to.kind === 'empty') {
+    const i = t.seats.findIndex((s) => s?.kind === 'anon' && s.aid === aid);
+    if (i >= 0) leave(t, i);
+    if (!sumStats(a.stats).h && !a.hh?.length) delete t.anons[aid]; else delete a.tmp;
+    return true;
+  }
+  return false;
 }
 
 /** 離席（席を空ける） */
@@ -360,6 +438,6 @@ export const myLabel = () => (myName() === '自分' ? '自分' : `${myName()}（
 export function seatName(s) {
   if (!s) return '';
   if (s.kind === 'me') return myName();
-  if (s.kind === 'anon') return '？';
+  if (s.kind === 'anon') return state.table?.anons?.[s.aid]?.name || '？';
   return findPlayer(s.id)?.name || '';
 }

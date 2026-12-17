@@ -67,7 +67,9 @@ export function openHHAuto({ playerId, table = false } = {}) {
     tab: null,                  // 最後の画面で開いている参加者
   } : null;
   const tkFree = () => tk.free || !tk.prev; // 1つ前のハンドがなければ任意入力と同じ
-  const whoName = (w) => (w?.kind === 'player' ? findPlayer(w.id)?.name || '（削除したプレイヤー）' : w?.kind === 'me' ? myLabel() : '名前なし');
+  // 名前なしは、スクショから読んだ名前があれば「名前なし（Hiiro）」
+  const anonName = (w) => state.table?.anons?.[w?.aid]?.name;
+  const whoName = (w) => (w?.kind === 'player' ? findPlayer(w.id)?.name || '（削除したプレイヤー）' : w?.kind === 'me' ? myLabel() : anonName(w) ? `名前なし（${anonName(w)}）` : '名前なし');
   // 候補（席の番号順）：1つ前のハンドに参加していた人（ポジション・アクション付き）、任意入力なら卓に座っている人全員
   const candidates = () => (tkFree()
     ? T.seats.map((s, i) => (s ? { key: `s${i}`, seat: i, who: whoOf(s), label: null, act: null } : null)).filter(Boolean)
@@ -90,7 +92,7 @@ export function openHHAuto({ playerId, table = false } = {}) {
       const c = cs.find((x) => x.key === key);
       if (!c) return null;
       const label = tkFree() ? L?.labels[c.seat] || null : c.label;
-      const name = c.who?.kind === 'anon' ? `名前なし（${c.seat + 1}番）` : whoName(c.who); // 名前なしは席の番号で見分ける
+      const name = c.who?.kind === 'anon' ? `名前なし（${anonName(c.who) || `${c.seat + 1}番`}）` : whoName(c.who); // 名前なしは読んだ名前か席の番号で見分ける
       return { key, seat: c.seat, who: c.who, label, pos: label ? hhPos(label) : null, pf: key === tk.orig ? 'o' : 'c', name };
     }).filter(Boolean).sort((a, b) => postflopRank(T, buttonOf() ?? 0, a.seat) - postflopRank(T, buttonOf() ?? 0, b.seat));
   };

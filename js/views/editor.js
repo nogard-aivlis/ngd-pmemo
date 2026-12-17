@@ -5,16 +5,19 @@ import { icon } from '../icons.js';
 import { openSheet, confirmDialog, toast } from '../ui.js';
 import { openPicker } from './picker.js';
 import { infoButtonHTML } from './info.js';
+import { appNamesHTML, addAppName, removeAppName } from './appNames.js';
 
 /**
  * playerId: 編集するプレイヤー（null なら新規）
  * presetAffId: 新規時にあらかじめ選んでおく所属
+ * presetName: 新規時にあらかじめ入れておく名前（スクショで読んだ名前なしの人を登録するとき）
  * onSaved(id): 保存後に呼ばれる
  */
-export function openEditor({ playerId = null, presetAffId = null, onSaved } = {}) {
+export function openEditor({ playerId = null, presetAffId = null, presetName = '', onSaved } = {}) {
   const src = playerId ? findPlayer(playerId) : null;
   const draft = {
-    name: src?.name ?? '',
+    name: src ? src.name : presetName,
+    appNames: src ? [...(src.appNames || [])] : [],
     affiliationIds: src ? [...src.affiliationIds] : presetAffId ? [presetAffId] : [],
     tagIds: src ? [...src.tagIds] : [],
     traits: src ? [0, 1, 2].map((i) => src.traits[i] ?? '') : ['', '', ''],
@@ -59,6 +62,11 @@ export function openEditor({ playerId = null, presetAffId = null, onSaved } = {}
               <input id="f-name" type="text" autocomplete="off" enterkeyhint="done" placeholder="名前を入力">
               <small class="field-note" id="n-name"></small>
             </label>
+
+            <div class="field">
+              <span class="field-label">アプリ上の名前<small>（waitinglist などでの名前。スクショの読み取りで使います）</small></span>
+              <div id="b-app"></div>
+            </div>
 
             <div class="field">
               <span class="field-label">所属<em class="req">1つ以上</em></span>
@@ -110,6 +118,7 @@ export function openEditor({ playerId = null, presetAffId = null, onSaved } = {}
       const refresh = () => {
         $('#b-aff').innerHTML = chipsOrPlaceholder(draft.affiliationIds, allAffs, 'chip-aff', 'タップして選択');
         $('#b-tag').innerHTML = chipsOrPlaceholder(draft.tagIds, allTags, 'chip-tag', 'タップして選択');
+        $('#b-app').innerHTML = appNamesHTML(draft.appNames);
         $('#b-aff').classList.toggle('invalid', draft.affiliationIds.length === 0 && !!src);
         saveBtn.disabled = !canSave();
         // 同名チェック（保存はできる）
@@ -141,11 +150,15 @@ export function openEditor({ playerId = null, presetAffId = null, onSaved } = {}
         }
       });
 
-      el.addEventListener('click', (e) => {
+      el.addEventListener('click', async (e) => {
         const b = e.target.closest('[data-act]');
         if (!b) return;
         switch (b.dataset.act) {
           case 'cancel': close(); break;
+          case 'app-add':
+            if (await addAppName(draft.appNames, { ownName: draft.name, playerId })) refresh();
+            break;
+          case 'app-del': removeAppName(draft.appNames, b); refresh(); break;
           case 'pick-aff':
             openPicker({
               title: '所属',
@@ -175,6 +188,7 @@ export function openEditor({ playerId = null, presetAffId = null, onSaved } = {}
             const now = Date.now();
             const data = {
               name: draft.name.trim(),
+              appNames: [...draft.appNames],
               affiliationIds: allAffs().filter((a) => draft.affiliationIds.includes(a.id)).map((a) => a.id),
               tagIds: allTags().filter((t) => draft.tagIds.includes(t.id)).map((t) => t.id),
               traits: draft.traits.map((t) => t.trim()),

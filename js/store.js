@@ -40,6 +40,7 @@ export const PF_LABEL = { o: 'オリジナル', c: 'コーラー' };
    version,
    players: [{
      id, name,
+     appNames: ['...'],        // アプリ上の名前（waitinglist などでの名前。複数可）。スクショの読み取りで名前と一緒に照合する（v44〜）
      affiliationIds: [id...]   // 1個以上
      tagIds: [id...],
      traits: ['', '', ''],     // 特徴3行
@@ -62,7 +63,7 @@ export const PF_LABEL = { o: 'オリジナル', c: 'コーラー' };
    rates:        [{ id, sb, bb, ante }],
    defaultRateId,
    history:      [{ day:'YYYY-MM-DD', playerId, at }],  // 同じ日・同じ人は1件
-   me:    { name, stats },   // 自分（計測卓で自分も数える。stats はプレイヤーと同じ形）
+   me:    { name, stats, appNames },   // 自分（計測卓で自分も数える。stats はプレイヤーと同じ形。appNames はプレイヤーと同じ）
    table: 計測卓の状態（js/track.js の newTable() を参照。営業日が変わったら作り直す） | null
    settings: { dayStartHour, tagFilter:[tagId...], lastBackupAt, backupNotify,
                rangeView:'flat'|'step'|'tilt'（統合レンジ表の表示：平面・段差・斜め） }
@@ -81,7 +82,7 @@ export function defaultState() {
     rates: [{ id: 'r_default', sb: 100, bb: 200, ante: 0 }],
     defaultRateId: 'r_default',
     history: [],
-    me: { name: '自分', stats: {} },
+    me: { name: '自分', stats: {}, appNames: [] },
     table: null,
     settings: { dayStartHour: 5, tagFilter: [], lastBackupAt: null, backupNotify: false, rangeView: 'flat' },
   };
@@ -127,6 +128,30 @@ async function writeDB(value) {
   });
 }
 
+/**
+ * 名前の照合用の形（スクショの読み取りで使う）。見た目の違いだけの差をなくす
+ * 全角・半角（NFKC）、大文字・小文字、空白、小さいかな（っ→つ など）をそろえる
+ */
+const SMALL_KANA = { ぁ: 'あ', ぃ: 'い', ぅ: 'う', ぇ: 'え', ぉ: 'お', っ: 'つ', ゃ: 'や', ゅ: 'ゆ', ょ: 'よ', ゎ: 'わ',
+  ァ: 'ア', ィ: 'イ', ゥ: 'ウ', ェ: 'エ', ォ: 'オ', ッ: 'ツ', ャ: 'ヤ', ュ: 'ユ', ョ: 'ヨ', ヮ: 'ワ', ヵ: 'カ', ヶ: 'ケ' };
+export function normName(v) {
+  return String(v ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, '').replace(/[ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ]/g, (c) => SMALL_KANA[c]);
+}
+/** アプリ上の名前の一覧を整える（文字列だけ・前後の空白を除く・空と、照合の形で同じものを除く） */
+export function cleanAppNames(list) {
+  const out = [];
+  const seen = new Set();
+  for (const v of Array.isArray(list) ? list : []) {
+    if (typeof v !== 'string') continue;
+    const t = v.trim();
+    const k = normName(t);
+    if (!k || seen.has(k)) continue;
+    seen.add(k);
+    out.push(t);
+  }
+  return out;
+}
+
 export function migrate(raw) {
   const d = defaultState();
   const s = { ...d, ...raw, settings: { ...d.settings, ...(raw?.settings || {}) } };
@@ -137,6 +162,7 @@ export function migrate(raw) {
     affiliationIds: [], tagIds: [], traits: ['', '', ''], appearance: '', memo: '',
     seatedDay: null, rfi: [], coldcall: [], threebet: [], hh: [], ranges: {}, stats: {}, createdAt: null, updatedAt: null,
     ...p,
+    appNames: cleanAppNames(p?.appNames), // v44：アプリ上の名前
   }));
   s.players.forEach((p) => p.threebet.forEach((e) => {
     if (e.cc == null) e.cc = 0;
@@ -158,6 +184,7 @@ export function migrate(raw) {
   s.me = { name: '自分', stats: {}, ...(raw?.me || {}) };
   if (!s.me.stats || typeof s.me.stats !== 'object') s.me.stats = {};
   if (typeof s.me.name !== 'string' || !s.me.name.trim()) s.me.name = '自分'; // 名前の初期値は「自分」
+  s.me.appNames = cleanAppNames(s.me.appNames);
   s.players.forEach((p) => { if (!p.stats || typeof p.stats !== 'object') p.stats = {}; });
   if (s.table && typeof s.table !== 'object') s.table = null;
   if (!s.rates?.length) { s.rates = d.rates; s.defaultRateId = d.defaultRateId; }

@@ -14,6 +14,7 @@ import { openRange } from './views/rangeEditor.js';
 import { openRangeList } from './views/rangeList.js';
 import { defaultRangePos } from './rangeData.js';
 import { openTable, isTableOpen } from './views/table.js';
+import { takeSharedImage } from './views/tableScan.js';
 
 const ui = { tab: 'all', selectedId: null, detailOpen: false };
 const app = document.getElementById('app');
@@ -129,7 +130,7 @@ app.addEventListener('click', async (e) => {
     case 'add-text': if (p) openTextEditor({ playerId: id, field: b.dataset.field }); break;
     case 'add-sec': if (p) openHHEditor({ playerId: id, only: b.dataset.kind, three: b.dataset.three === '1' }); break;
     case 'system': openSystem(); break;
-    case 'table': openTable({ onToggle: onTableToggle }); break;
+    case 'table': openTable({ onToggle: onTableToggle, openDetail }); break;
     // レンジ表：見出し（RFI・cc など）→ その場面の表 ／ カード右下のアイコン → 一覧
     // cc・3cc・3bet は vsRFI の、その種類の一番新しい記録の席で開く（BBcc・SBcc は BB・SB）
     case 'range':
@@ -200,6 +201,13 @@ async function boot() {
   subscribe(syncNotice);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNotice(); });
   navigator.serviceWorker?.ready.then(syncNotice).catch(() => {});
+  // Android の共有メニューから画像を受け取った（sw.js の share-target → ?share=1 で開き直す）→ 計測卓で読み取る
+  if (params.has('share')) {
+    history.replaceState(history.state, '', location.pathname);
+    const blob = await takeSharedImage();
+    if (blob) openTable({ onToggle: onTableToggle, scan: blob, openDetail });
+    else toast('共有された画像を受け取れませんでした');
+  }
 }
 boot();
 

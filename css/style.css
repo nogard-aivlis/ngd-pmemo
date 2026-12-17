@@ -859,3 +859,75 @@ label.sys-row:active { background: var(--surface2); }
 .tk-hh { position: absolute; top: 6px; right: 10px; z-index: 3; display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px 0 10px; border-radius: 17px; background: var(--surface2); border: 1px solid #5a6678; color: var(--text); font-size: 13px; font-weight: 700; }
 .tk-hh .hh-btn { box-shadow: 3px -2px 0 -1px var(--surface2), 3px -2px 0 0 #8b95a4; }
 .tk-hh:active { transform: scale(.95); }
+
+/* ---------- アプリ上の名前（プレイヤー編集・システムの自分。v44） ---------- */
+.app-names { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.app-name { display: inline-flex; align-items: center; gap: 2px; background: var(--surface2); color: var(--text); border: 1px solid var(--line); border-radius: 999px; padding: 3px 4px 3px 11px; font-size: 13px; line-height: 1.4; max-width: 100%; overflow-wrap: anywhere; }
+.app-name-del { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: var(--muted); flex: none; }
+.app-name-del:active { background: var(--line); }
+.app-name-add { font-size: 12.5px; padding: 4px 12px; }
+.sys-app-names { margin: 0 2px 6px; }
+
+/* ---------- スクショの読み取り（v44） ---------- */
+.tk-cam { position: absolute; top: 46px; right: 10px; z-index: 3; display: grid; place-items: center; width: 40px; height: 34px; border-radius: 17px; background: var(--surface2); border: 1px solid #5a6678; color: var(--text); }
+.tk-cam svg { width: 21px; height: 21px; }
+.tk-cam:active { transform: scale(.95); }
+.sc-body { display: flex; gap: 12px; align-items: flex-start; margin: 4px 0 14px; }
+.sc-thumb { width: 92px; max-height: 150px; object-fit: contain; object-position: top; border-radius: 8px; border: 1px solid var(--line); background: #000; flex: none; }
+.sc-side { flex: 1; min-width: 0; }
+.sc-msg { margin: 2px 0 8px; font-size: 14px; font-weight: 700; }
+.sc-bar { height: 6px; border-radius: 3px; background: var(--surface2); overflow: hidden; margin-bottom: 8px; }
+.sc-bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+.sc-sub { display: block; line-height: 1.5; }
+.sc-out:empty { display: none; }
+.sc-out { margin: -4px 0 12px; max-height: 46dvh; overflow-y: auto; }
+.sc-r-head { font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 6px; }
+.sc-res { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.sc-r { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-top: 1px solid var(--line); font-size: 13.5px; }
+.sc-r:first-child { border-top: 0; }
+.sc-r-no { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--surface2); display: grid; place-items: center; font-style: normal; font-size: 12px; font-weight: 700; color: var(--muted); }
+.sc-r-body { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.sc-r-read { font-weight: 700; }
+.sc-r-to { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; color: var(--muted); }
+.sc-r-to small { font-size: 11px; }
+.sc-r-hit { color: var(--text); font-weight: 700; }
+.sc-r-empty { color: var(--muted); }
+.sc-r-warn { color: var(--star); font-weight: 700; }
+.sc-r-new { color: #9fc3ff; font-weight: 700; }
+
+/* ---------- 仮の席と確定（v44） ---------- */
+/* 仮の席：黄色の点線（明るさも変えて、色だけに頼らない）と右上の印 */
+.tk-seat.is-tmp { border: 2px dashed var(--star); background: #2a2615; }
+.tk-tmp-tag { position: absolute; top: -9px; right: -7px; background: var(--star); color: #111; font-size: 10px; font-weight: 800; line-height: 1; padding: 3px 5px; border-radius: 999px; box-shadow: 0 1px 2px #000a; pointer-events: none; white-space: nowrap; }
+.tk-tmpbar { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--star); }
+.tk-tmpbar > span { flex: 1; min-width: 0; white-space: nowrap; }
+.tk-tmpbar b { font-size: 15px; }
+.tk-tmpbar .btn-sm { padding: 7px 10px; font-size: 12.5px; white-space: nowrap; }
+/* 確定のシート */
+.cf-read { font-size: 13px; color: var(--muted); margin: -4px 0 8px; }
+.cf-text { display: inline-block; color: var(--text); font-size: 15px; background: var(--surface2); border: 1px dashed #5a6678; border-radius: 8px; padding: 1px 8px; margin-left: 4px; }
+.cf-warn { color: var(--star); font-weight: 700; }
+.cf-note { display: block; margin: 0 0 8px; line-height: 1.5; }
+.cf-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.cf-list .tk-m-sep { padding: 6px 2px 0; }
+.cf-c { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 8px 8px 10px; background: var(--bg); cursor: pointer; }
+.cf-c.on { border-color: var(--accent); background: #12302c; }
+.cf-radio { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--muted); flex: none; }
+.cf-c.on .cf-radio { border-color: var(--accent); background: radial-gradient(var(--accent) 45%, transparent 50%); }
+.cf-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.cf-main b { font-size: 14.5px; overflow-wrap: anywhere; }
+.cf-main small { font-size: 11px; color: var(--muted); }
+.cf-why { font-style: normal; font-size: 11px; color: var(--accent); }
+.cf-why-similar, .cf-why-pick { color: #9fc3ff; }
+.cf-det { flex: none; font-size: 12px; font-weight: 700; border: 1px solid #5a6678; border-radius: 8px; padding: 6px 10px; background: var(--surface2); }
+.cf-add { display: flex; align-items: center; gap: 8px; font-size: 12.5px; margin: 0 0 8px; line-height: 1.4; }
+.cf-add input { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; flex: none; }
+.cf-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+.cf-btns .btn { padding: 9px 6px; font-size: 12.5px; }
+.cf-seated { color: var(--muted); font-size: 11px; margin-left: 4px; }
+/* 確定のシートから開く「見るだけ」の詳細（狭い画面） */
+.dt-peek .dt-bar > :not([data-act="back"]):not(h1) { display: none !important; }
+.dt-peek .dt-bar [data-act="back"] { display: grid !important; }
+.dt-peek .dt-add, .dt-peek .dt-hh-btns, .dt-peek .dt-range { display: none !important; }
+.dt-peek .dt-row { pointer-events: none; }
+.dt-peek .dt-hint { display: none; }
