@@ -2,6 +2,7 @@
 // 画面は views/table.js。ここは計算と卓の操作、計測の表示用の文字・表（commit は呼ぶ側で行う）
 import { state, businessDay, findPlayer } from './store.js';
 import { esc } from './format.js';
+import { hasSame } from './dedup.js';
 
 export const UNDO_MAX = 5;
 // 計測を保存するポジション（STR＝ストラドル。全体の数字には入るが、レンジ表の席別には入らない）
@@ -19,8 +20,9 @@ const BACK_POS = ['CO', 'HJ', 'LJ', 'MP'];
    straddle: ストラドルあり（外すまで続く）
    oneBig:   ワンビッグ（SB なし。「次へ」で外れる）
    acts:     { 席の index: 'f' | 'c' | 'r' | 'x' }（入力中のハンド。最初のアクションだけ）
-   anons:    { aid: { stats } }（名前なしの人の計測。営業日が変わると消える）
-   undo:     [{ button, oneBig, acts, rows:[{ who, pos, d }] }]（新しいものが最後。5回まで）
+   anons:    { aid: { stats, hh? } }（名前なしの人の計測と HH。営業日が変わると消える。登録・付け替えでプレイヤーに移す）
+   undo:     [{ button, oneBig, straddle, acts, rows:[{ seat, who, pos, act, d }] }]（新しいものが最後。5回まで）
+             rows はプリフロップのアクション順。HH の入力（1つ前のハンド）にも使う（seat・act・straddle は v43〜）
    hands:    今日数えたハンド数
  }
 */
@@ -177,9 +179,9 @@ export function nextHand(t) {
     if (!st) continue;
     addStats(st, r.pos, r.d, 1);
     touch(r.who, now);
-    rows.push({ who: r.who, pos: r.pos, d: r.d });
+    rows.push({ seat: r.seat, who: r.who, pos: r.pos, act: r.act, d: r.d });
   }
-  t.undo.push({ button: t.button, oneBig: t.oneBig, acts: { ...t.acts }, rows });
+  t.undo.push({ button: t.button, oneBig: t.oneBig, straddle: !!t.straddle, acts: { ...t.acts }, rows });
   while (t.undo.length > UNDO_MAX) t.undo.shift();
   t.hands += 1;
   t.button = nextActive(t, t.button);
@@ -247,6 +249,8 @@ export function anonToPlayer(t, aid, playerId) {
   if (!p || !a) return false;
   p.stats ||= {};
   for (const [pos, d] of Object.entries(a.stats)) addStats(p.stats, pos, d, 1);
+  // 計測卓から入れた HH も移す（まったく同じ HH があれば足さない）
+  for (const h of a.hh || []) if (!hasSame(p, 'hh', h)) p.hh.push(h);
   for (const u of t.undo) for (const r of u.rows) if (r.who?.kind === 'anon' && r.who.aid === aid) r.who = { kind: 'player', id: playerId };
   const i = t.seats.findIndex((s) => s?.kind === 'anon' && s.aid === aid);
   const away = i >= 0 && t.seats[i].away;
@@ -295,6 +299,40 @@ export function statRates(stats, pos = null) {
 export function statText(r) {
   const f = (x) => (x == null ? '-' : String(x));
   return `${f(r.vpip)} / ${f(r.pfr)} / ${f(r.tb)}`;
+}
+
+// ---------- HH の入力（計測卓から） ----------
+/** HH に書くポジション（ストラドルは EP として記録し、シチュエーションに「s」を付ける） */
+export const hhPos = (pos) => (pos === 'STR' ? 'EP' : pos);
+/** 1つ前のハンド（「次へ」で保存した一番新しいもの）。なければ null */
+export const lastHand = (t) => t.undo[t.undo.length - 1] || null;
+/** フロップ以降のアクション順の並べ替え用：ボタンの次の席が 0（ボタンの席が最後） */
+export const postflopRank = (t, button, i) => (i - button - 1 + 2 * t.size) % t.size;
+
+/**
+ * 1つ前のハンドから、シチュエーションに合うオリジナル（1人）とコーラー（1人以上）を決める（L・iso・SRP）
+ * 戻り値 { orig: row, callers: [row] }（row は undo の rows の1件）。合わない・データがなければ null
+ *  - SRP：raise が1人、その前にリンプなし。オリジナル＝raise した人、コーラー＝その後に call した人
+ *  - iso：raise が1人、その前にリンプあり。オリジナル＝raise した人、コーラー＝リンプした人とその後に call した人
+ *        （最初のアクションしか入れないので、リンプした人は iso の raise にもコールしたものとして扱う）
+ *  - L：raise なし。オリジナル＝最初にリンプした人、コーラー＝ほかのリンプした人と BB（ストラドル）のチェック
+ */
+export function handParts(u, situation) {
+  if (!u || !Array.isArray(u.rows)) return null;
+  const rows = u.rows;
+  if (rows.some((r) => !r.act)) return null; // v42 の記録（アクションを残していない）
+  const raisers = rows.filter((r) => r.act === 'r');
+  const k = rows.findIndex((r) => r.act === 'r');
+  const before = k < 0 ? [] : rows.slice(0, k).filter((r) => r.act === 'c');
+  const after = k < 0 ? [] : rows.slice(k + 1).filter((r) => r.act === 'c');
+  let res = null;
+  if (situation === 'SRP' && raisers.length === 1 && !before.length) res = { orig: rows[k], callers: after };
+  else if (situation === 'iso' && raisers.length === 1 && before.length) res = { orig: rows[k], callers: [...before, ...after] };
+  else if (situation === 'L' && !raisers.length) {
+    const limpers = rows.filter((r) => r.act === 'c');
+    if (limpers.length) res = { orig: limpers[0], callers: rows.filter((r) => r !== limpers[0] && (r.act === 'c' || r.act === 'x')) };
+  }
+  return res && res.callers.length ? res : null;
 }
 
 /** 「28 / 21 / 9（64ハンド）」の形 */

@@ -7,6 +7,7 @@ import { openSheet, toast, confirmDialog } from '../ui.js';
 import { ensureTable, layout, actOf, cycleAct, nextHand, undoHand, seatName, UNDO_MAX, sit, sitAnon, leave, setAway, setButton, anonToPlayer, resize, statRates, myLabel } from '../track.js';
 import { infoButtonHTML } from './info.js';
 import { openEditor } from './editor.js';
+import { openHHAuto } from './hhAuto.js';
 
 const collator = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' });
 
@@ -129,6 +130,7 @@ export function openTable({ onToggle } = {}) {
           <div class="tk-stage" id="tk-stage">
             <div class="tk-felt"><span>NGD<br>P-Memo</span></div>
             <div class="tk-hands">今日 ${t.hands}ハンド</div>
+            <button class="tk-hh" data-act="hh" aria-label="HHを入力"><span class="hh-btn"><span>HH</span></span>入力</button>
             ${t.button == null ? '<div class="tk-hint">席を長押しして「ここをボタンにする」でボタンの位置を決めてください</div>' : ''}
             <div class="tk-dealer-wrap" data-slot="D">${dealerSVG()}</div>
             ${t.seats.map((_, i) => seatHTML(t, i, L)).join('')}
@@ -283,9 +285,9 @@ export function openTable({ onToggle } = {}) {
         if (v === 'away') { setAway(t, i, true); save(); return; }
         if (v === 'back') { setAway(t, i, false); save(); return; }
         if (v === 'leave') {
-          // 名前なしの人の計測は、登録しないまま離席すると使えなくなるので確認する
-          if (s.kind === 'anon' && statRates(t.anons[s.aid]?.stats).hands > 0) {
-            const ok = await confirmDialog({ title: '名前なしの人を離席にしますか？', message: 'この人の計測は、登録しないと使えなくなります。', okText: '離席にする', danger: true, cls: 'tk-side' });
+          // 名前なしの人の計測・HH は、登録しないまま離席すると使えなくなるので確認する
+          if (s.kind === 'anon' && (statRates(t.anons[s.aid]?.stats).hands > 0 || t.anons[s.aid]?.hh?.length)) {
+            const ok = await confirmDialog({ title: '名前なしの人を離席にしますか？', message: 'この人の計測と HH は、登録しないと使えなくなります。', okText: '離席にする', danger: true, cls: 'tk-side' });
             if (!ok) return;
           }
           leave(t, i); save(); return;
@@ -298,7 +300,7 @@ export function openTable({ onToggle } = {}) {
         if (v === 'attach' && s.kind === 'anon') {
           const aid = s.aid;
           pickSheet({
-            title: '付け替えるプレイヤー', sub: `${i + 1}番の名前なしの人`, hint: 'この人の計測は、選んだプレイヤーに足されます',
+            title: '付け替えるプレイヤー', sub: `${i + 1}番の名前なしの人`, hint: 'この人の計測と HH は、選んだプレイヤーに足されます',
             rows: freePlayers(t, false).map(playerRow),
             onPick: (pv) => { anonToPlayer(ensureTable(), aid, pv.slice(2)); save(); },
           });
@@ -357,6 +359,11 @@ export function openTable({ onToggle } = {}) {
           }
           case 'undo': if (undoHand(t)) save(); break;
           case 'size': changeSize(Number(b.dataset.v)); break;
+          case 'hh':
+            // 1つ前のハンドの HH を入力（オリジナル・コーラーを卓の人から選ぶ）
+            if (t.seats.filter(Boolean).length < 2) { say('卓に2人以上座らせてください'); break; }
+            openHHAuto({ table: true });
+            break;
         }
       });
       el.addEventListener('change', (e) => {

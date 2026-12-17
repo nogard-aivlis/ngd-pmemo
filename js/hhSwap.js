@@ -1,7 +1,7 @@
 // HHを「相手側の視点」に入れ替える（別のプレイヤーのメモとしてコピーするため）
 // 例）SRP BBc BTN … x[b25]c-x[x]-b35[c]
 //  → SRP BTNo BB … [x]b25[c]-[x]x-[b35]c
-import { POSITIONS } from './store.js';
+import { sortPositions } from './hh.js';
 import { orderInfo, seatList } from './hhEngine.js';
 
 // アクション1つ分（b25AI・r60・cAI・c・x・f など）
@@ -71,8 +71,9 @@ function assignSeats(segs, seats) {
  * HHを、newHeroPos の相手の視点に入れ替える
  * 戻り値 { entry, actionOk }  actionOk=false のときはアクションの [ ] を付け替えられなかった
  */
-export function swapHH(h, newHeroPos) {
-  const villains = Array.isArray(h.villainPos) ? h.villainPos : h.villainPos ? [h.villainPos] : [];
+export function swapHH(h, newHeroPos, nth = 0) {
+  // nth：同じポジションの相手が複数いるとき、アクション順で何人目か（0始まり）
+  const villains = sortPositions(Array.isArray(h.villainPos) ? h.villainPos : h.villainPos ? [h.villainPos] : []);
   const segs = parseAction(h.action || '');
   let action = h.action || '';
   let actionOk = true;
@@ -90,7 +91,7 @@ export function swapHH(h, newHeroPos) {
       if (asg) { result = { seats, asg }; break; }
     }
     if (result) {
-      const target = result.seats.findIndex((s) => !s.hero && s.pos === newHeroPos);
+      const target = result.seats.map((s, i) => (!s.hero && s.pos === newHeroPos ? i : -1)).filter((i) => i >= 0)[nth] ?? -1;
       action = segs.map((s, idx) => (s.lit != null ? s.lit : result.asg[idx] === target ? `[${s.tok}]` : s.tok)).join('');
     } else {
       actionOk = false; // 自動で入れ替えられないときは [ ] を外してそのまま
@@ -98,16 +99,20 @@ export function swapHH(h, newHeroPos) {
     }
   }
 
-  const others = new Set([...villains.filter((v) => v !== newHeroPos), h.heroPos].filter(Boolean));
+  // 相手：新しいプレイヤーのポジションを1人分だけ外し、元のプレイヤーを足す（同じポジションは人数分残す）
+  const others = [...villains];
+  others.splice(others.indexOf(newHeroPos), others.includes(newHeroPos) ? 1 : 0);
+  if (h.heroPos) others.push(h.heroPos);
   const swapPF = { o: 'c', c: 'o' };
   return {
     actionOk,
     entry: {
       situation: h.situation || null,
       multiway: !!h.multiway,
+      straddle: !!h.straddle,
       heroPos: newHeroPos,
       pfAction: h.pfAction ? swapPF[h.pfAction] || h.pfAction : null,
-      villainPos: POSITIONS.filter((p) => others.has(p)),
+      villainPos: sortPositions(others),
       board: [...(h.board || [])],
       cards: [], // ハンドは後から入力
       action,

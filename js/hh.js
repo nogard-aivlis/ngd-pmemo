@@ -4,11 +4,10 @@ import { esc } from './format.js';
 import { cardHTML, handHTML, sortCards } from './cards.js';
 import { POSITIONS } from './store.js';
 
-/** 相手ポジション（複数）をポジション順に */
-export const villainList = (h) => {
-  const v = Array.isArray(h.villainPos) ? h.villainPos : h.villainPos ? [h.villainPos] : [];
-  return POSITIONS.filter((p) => v.includes(p));
-};
+/** ポジションを EP → … → BB の順に並べる。同じポジションは人数分残す（EP 同士など。v43〜） */
+export const sortPositions = (arr = []) => arr.filter((p) => POSITIONS.includes(p)).sort((a, b) => POSITIONS.indexOf(a) - POSITIONS.indexOf(b));
+/** 相手ポジション（複数）をポジション順に（同じポジションは人数分） */
+export const villainList = (h) => sortPositions(Array.isArray(h.villainPos) ? h.villainPos : h.villainPos ? [h.villainPos] : []);
 
 const BRACKETS = ['{', '}', '[', ']', '(', ')', '<', '>'];
 export const ACTION_TOKENS = ['x', 'b', 'c', 'r', 'f', 'AI', '-', ...BRACKETS];
@@ -58,7 +57,8 @@ export function boardHTML(board = []) {
 
 export function hhLineHTML(h) {
   const parts = [];
-  const sit = (h.situation || '') + (h.multiway ? 'm' : '');
+  // m＝マルチウェイ、s＝ストラドルがあったハンド（v43〜）
+  const sit = (h.situation || '') + (h.multiway ? 'm' : '') + (h.straddle ? 's' : '');
   if (sit) parts.push(`<b class="hh-sit">${esc(sit)}</b>`);
   if (h.heroPos || h.pfAction) parts.push(`<span>${esc(h.heroPos || '')}${esc(h.pfAction || '')}</span>`);
   const vil = villainList(h);

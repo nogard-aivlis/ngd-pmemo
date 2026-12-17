@@ -837,3 +837,25 @@ label.sys-row:active { background: var(--surface2); }
   .layout.tk-left .pl-acts .ic { width: 27px; }
   .layout.tk-left .tb-view { margin-right: 4px; }
 }
+/* HH 手動入力：シチュエーションのチェック（マルチウェイ・ストラドル） */
+.hh-sit-checks { display: inline-flex; gap: 12px; }
+/* HH 自動入力（計測卓から）：任意入力のチェック・人を選ぶボタン */
+.auto-free-row { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0 2px 12px; }
+.auto-free-row .check { font-size: 13px; }
+.auto-free-row .check small { color: var(--muted); font-size: 11px; }
+.auto-free-note { margin: -4px 2px 12px; }
+.auto-ppl { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.auto-person { height: auto; min-height: 56px; padding: 6px 10px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; text-align: left; }
+.auto-person b { font-size: 11px; color: var(--muted); font-weight: 700; }
+.auto-person span { font-size: 15px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.auto-person em { font-style: normal; font-size: 11px; color: var(--muted); }
+.auto-person.on b, .auto-person.on em { color: #0a3a35; }
+.seat .seat-name { font-size: 10px; font-weight: 400; color: var(--muted); margin-left: 3px; }
+/* HH 自動入力（計測卓から）：最後の画面の参加者タブ */
+.auto-tabs { margin: 0 -16px 10px; padding: 0 16px; }
+.auto-tabs .tab em { font-style: normal; margin-left: 4px; font-size: 11px; color: var(--muted); }
+.auto-me-note { margin: -2px 2px 10px; }
+/* 計測卓：右上の HH 入力ボタン */
+.tk-hh { position: absolute; top: 6px; right: 10px; z-index: 3; display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px 0 10px; border-radius: 17px; background: var(--surface2); border: 1px solid #5a6678; color: var(--text); font-size: 13px; font-weight: 700; }
+.tk-hh .hh-btn { box-shadow: 3px -2px 0 -1px var(--surface2), 3px -2px 0 0 #8b95a4; }
+.tk-hh:active { transform: scale(.95); }

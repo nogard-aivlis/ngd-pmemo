@@ -51,7 +51,8 @@ export const PF_LABEL = { o: 'オリジナル', c: 'コーラー' };
                // position：3bet した自分の席、villainPos：オープンした相手の席（どちらも任意）。cc: コール人数(0-9。1以上は sqz)
                // side：v39 までの IP / OOP の記録で席が分からないものだけ持つ（表示用。席を選んで保存すると消える）
      tbView: 'ratio' | 'amount',   // 一覧の3bet表示（倍率／額）。未設定は倍率
-     hh:       [{ id, situation, multiway, heroPos, pfAction, villainPos:[...], board:[], cards:[], action, note, at }],
+     hh:       [{ id, situation, multiway, straddle, heroPos, pfAction, villainPos:[...], board:[], cards:[], action, note, at }],
+               // straddle：ストラドルがあったハンド（表示は「s」。v43〜）。villainPos は同じポジションを人数分持つ（EP 同士など。v43〜）
      stats: { ポジション: { h, v, p, to, t } },   // 計測卓で数えた回数（v42〜）。ポジションは EP〜BB と STR（ストラドル）
                // h：数えたハンド数（BB・ストラドルのウォークは数えない）、v：VPIP、p：PFR、to：3bet の機会、t：3bet
      createdAt, updatedAt
@@ -151,6 +152,7 @@ export function migrate(raw) {
   s.players.forEach((p) => p.hh.forEach((h) => {
     if (!Array.isArray(h.villainPos)) h.villainPos = h.villainPos ? [h.villainPos] : [];
     if (h.multiway == null) h.multiway = false;
+    if (h.straddle == null) h.straddle = false;
   }));
   // v42：計測卓（自分のデータ・卓の状態）。卓の中身は使うときに track.js の ensureTable() で確かめる
   s.me = { name: '自分', stats: {}, ...(raw?.me || {}) };

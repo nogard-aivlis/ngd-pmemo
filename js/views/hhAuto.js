@@ -4,13 +4,14 @@ import { state, findPlayer, commit, uid, useRate, POSITIONS, SITUATIONS, PF_ACTI
 import { esc, rateLabel } from '../format.js';
 import { icon } from '../icons.js';
 import { openSheet, confirmDialog, toast } from '../ui.js';
-import { hhLineHTML, ACTION_TOKENS, NOTE_TOKENS, DIGIT_TOKENS, sanitizeAction, sanitizeNote, setKeyboard, kbdButtonHTML, tokHTML } from '../hh.js';
+import { hhLineHTML, sortPositions, ACTION_TOKENS, NOTE_TOKENS, DIGIT_TOKENS, sanitizeAction, sanitizeNote, setKeyboard, kbdButtonHTML, tokHTML } from '../hh.js';
 import { openRateForm } from './hhEditor.js';
 import { hasSame } from '../dedup.js';
 import { orderInfo, seatList, preflopPot, runHand, actionString } from '../hhEngine.js';
 import { RANKS, SUITS, cardHTML, sortBoard, sortCards } from '../cards.js';
 import { numpadHTML, numpadPress } from '../numpad.js';
 import { infoButtonHTML } from './info.js';
+import { ensureTable, layout, whoOf, lastHand, handParts, hhPos, postflopRank, myLabel } from '../track.js';
 
 const sameRate = (a, b) => a && b && +a.sb === +b.sb && +a.bb === +b.bb && +a.ante === +b.ante;
 const defaultRate = () => {
@@ -24,9 +25,17 @@ const STREET = ['フロップ', 'ターン', 'リバー'];
 const BOARD_RANGE = [[0, 3], [3, 4], [4, 5]];
 const SYM = { s: '♠\uFE0E', h: '♥\uFE0E', d: '♦\uFE0E', c: '♣\uFE0E' };
 
-export function openHHAuto({ playerId } = {}) {
-  const player = findPlayer(playerId);
-  if (!player) return;
+// 計測卓から開いたとき、1つ前のハンドからオリジナル・コーラーを自動で決めるシチュエーション
+const AUTO_SITS = new Set(['L', 'iso', 'SRP']);
+const ACT_NAME = { r: 'raise', c: 'call', x: 'check', f: 'fold' };
+
+/**
+ * table=true：計測卓から開く（プレイヤーは決めず、オリジナル1人とコーラー1人以上を卓の人から選ぶ。
+ * ポジションとアクション順は卓から決め、保存のときに参加者それぞれの視点の HH にする）
+ */
+export function openHHAuto({ playerId, table = false } = {}) {
+  const player = table ? null : findPlayer(playerId);
+  if (!table && !player) return;
 
   // 入力内容
   const d = {
@@ -45,16 +54,96 @@ export function openHHAuto({ playerId } = {}) {
     actionBase: '',   // 自動で作ったアクション（入力内容が変わったら作り直す）
     note: '',
   };
+  // ---------- 計測卓から（table=true） ----------
+  const T = table ? ensureTable() : null;
+  const prevHand = () => { const u = T && lastHand(T); return u && u.rows.every((r) => r.seat != null) ? u : null; }; // v42 の記録は席を持たないので使わない
+  const tk = table ? {
+    free: false,                // 任意入力（2つ以上前のハンド）：卓の人全員から選び、ボタンの席を選ぶ
+    prev: prevHand(),           // 1つ前のハンド
+    orig: null, callers: [],    // 選んだ人（候補の key）
+    auto: false,                // 1つ前のハンドから自動で選んだ
+    btn: null, straddle: !!T.straddle, oneBig: false, // 任意入力：そのハンドのボタンの席・ストラドル・ワンビッグ
+    per: {},                    // 参加者ごとの最後の画面の入力 { key: { cards, action, actionBase, note } }
+    tab: null,                  // 最後の画面で開いている参加者
+  } : null;
+  const tkFree = () => tk.free || !tk.prev; // 1つ前のハンドがなければ任意入力と同じ
+  const whoName = (w) => (w?.kind === 'player' ? findPlayer(w.id)?.name || '（削除したプレイヤー）' : w?.kind === 'me' ? myLabel() : '名前なし');
+  // 候補（席の番号順）：1つ前のハンドに参加していた人（ポジション・アクション付き）、任意入力なら卓に座っている人全員
+  const candidates = () => (tkFree()
+    ? T.seats.map((s, i) => (s ? { key: `s${i}`, seat: i, who: whoOf(s), label: null, act: null } : null)).filter(Boolean)
+    : tk.prev.rows.map((r) => ({ key: `s${r.seat}`, seat: r.seat, who: r.who, label: r.pos, act: r.act })).sort((x, y) => x.seat - y.seat)); // 席の番号順
+  const chosen = () => (tk.orig ? [tk.orig, ...tk.callers] : []);
+  // 任意入力：選んだボタンの席で卓のポジションを決める（選んだ人は一時離席中でも参加したことにする）
+  const freeLayout = () => {
+    if (tk.btn == null) return null;
+    const keys = new Set(chosen());
+    const seats = T.seats.map((s, i) => (s && keys.has(`s${i}`) ? { ...s, away: false } : s));
+    return layout({ size: T.size, seats, button: tk.btn, straddle: tk.straddle, oneBig: tk.oneBig });
+  };
+  const buttonOf = () => (tkFree() ? tk.btn : tk.prev.button);
+  const straddleOn = () => (table ? (tkFree() ? tk.straddle : !!tk.prev.straddle) : false);
+  /** 参加者（フロップ以降のアクション順）：{ key, seat, who, label(卓のポジション), pos(HH のポジション), pf, name } */
+  const parts = () => {
+    const cs = candidates();
+    const L = tkFree() ? freeLayout() : null;
+    return chosen().map((key) => {
+      const c = cs.find((x) => x.key === key);
+      if (!c) return null;
+      const label = tkFree() ? L?.labels[c.seat] || null : c.label;
+      const name = c.who?.kind === 'anon' ? `名前なし（${c.seat + 1}番）` : whoName(c.who); // 名前なしは席の番号で見分ける
+      return { key, seat: c.seat, who: c.who, label, pos: label ? hhPos(label) : null, pf: key === tk.orig ? 'o' : 'c', name };
+    }).filter(Boolean).sort((a, b) => postflopRank(T, buttonOf() ?? 0, a.seat) - postflopRank(T, buttonOf() ?? 0, b.seat));
+  };
+  const isMulti = () => (table ? chosen().length >= 3 : d.villains.length >= 2);
+  // 最後の画面：保存する参加者（自分は除く）と、開いている参加者の入力
+  const perOf = (key) => (tk.per[key] ||= { cards: [], action: '', actionBase: '', note: '' });
+  const savable = () => parts().filter((p) => p.who?.kind !== 'me');
+  const curPart = () => { const ps = savable(); return ps.find((p) => p.key === tk.tab) || ps[0] || null; };
+  /** その参加者（アクション順で i 番目）のアクションに [ ] を付けた文字列 */
+  const actionFor = (streets, i) => streets
+    .filter((st) => st.tokens.length)
+    .map((st) => st.tokens.map((t) => (t.seat === i ? `[${t.tok}]` : t.tok)).join(''))
+    .join('-');
+  /** その参加者から見た HH（相手のポジションは人数分） */
+  const entryFor = (p) => {
+    const ps = parts();
+    const pr = perOf(p.key);
+    return {
+      situation: d.situation,
+      multiway: ps.length >= 3,
+      straddle: straddleOn(),
+      heroPos: p.pos,
+      pfAction: p.pf,
+      villainPos: sortPositions(ps.filter((x) => x.key !== p.key).map((x) => x.pos)),
+      board: d.board.filter(Boolean),
+      cards: [...pr.cards],
+      action: sanitizeAction(pr.action).trim(),
+      note: sanitizeNote(pr.note).trim(),
+    };
+  };
+  /** 1つ前のハンドからオリジナル・コーラーを決める（L・iso・SRP）。決まれば true */
+  const autoPick = () => {
+    tk.orig = null; tk.callers = []; tk.auto = false;
+    if (tkFree() || !AUTO_SITS.has(d.situation)) return false;
+    const r = handParts(tk.prev, d.situation);
+    if (!r) return false;
+    tk.orig = `s${r.orig.seat}`; tk.callers = r.callers.map((x) => `s${x.seat}`); tk.auto = true;
+    return true;
+  };
+
   // アクション入力中の一時的な状態（bet/raise の額入力、AI のチェック）
   const ui = { mode: null, amt: '', ai: false };
   const resetUI = () => { ui.mode = null; ui.amt = ''; ui.ai = false; };
-  const seats = () => seatList(d.heroPos, d.villains, d.heroSlot);
-  const pot0 = () => preflopPot({ open: d.open, rate: d.rate, positions: [d.heroPos, ...d.villains], dead: d.dead });
+  // 計測卓では、参加者をフロップ以降のアクション順に並べてそのまま使う（hero は付けない。保存のときに人ごとに [ ] を付ける）
+  const seats = () => (table
+    ? parts().map((p, i) => ({ pos: p.pos, hero: false, idx: i, name: p.name, key: p.key }))
+    : seatList(d.heroPos, d.villains, d.heroSlot));
+  const positions = () => (table ? parts().map((p) => p.pos) : [d.heroPos, ...d.villains]);
+  const pot0 = () => preflopPot({ open: d.open, rate: d.rate, positions: positions(), dead: d.dead });
   const engine = (events = d.events) => runHand({ seats: seats(), pot0: pot0(), events });
-  const seatName = (s) => (s.hero ? `${esc(player.name)}（${s.pos}）` : s.pos);
+  const seatName = (s) => (table ? `${esc(s.name)}（${s.pos}）` : s.hero ? `${esc(player.name)}（${s.pos}）` : s.pos);
   const stack = ['sit']; // 通ってきた画面
   const cur = () => stack[stack.length - 1];
-  const positions = () => [d.heroPos, ...d.villains];
   const isDirty = () => stack.length > 1 || d.situation;
 
   // ---------- 各画面 ----------
@@ -63,14 +152,26 @@ export function openHHAuto({ playerId } = {}) {
       ${list.map((v) => `<button class="auto-opt ${isOn(v) ? 'on' : ''}" data-act="${act}" data-v="${esc(v)}">${esc(label(v))}</button>`).join('')}
     </div>`;
 
+  // 計測卓：人を選ぶボタン（mode：orig / callers）。1つ前のハンドからなら、そのときのポジションとアクションも出す
+  const peopleHTML = (mode) => `<div class="auto-ppl">${candidates().map((c) => {
+    const isOrig = tk.orig === c.key;
+    const on = mode === 'orig' ? isOrig : tk.callers.includes(c.key);
+    const dis = mode === 'callers' && isOrig;
+    return `<button class="auto-opt auto-person ${on ? 'on' : ''}" data-act="tk-${mode}" data-v="${c.key}" ${dis ? 'disabled' : ''}>
+      <b>${c.seat + 1}番</b><span>${esc(whoName(c.who))}</span>${dis ? '<em>オリジナル</em>' : c.label ? `<em>${esc(c.label)}${c.act ? ` ${ACT_NAME[c.act] || ''}` : ''}</em>` : ''}</button>`;
+  }).join('')}</div>`;
+
   const screens = {
     sit: {
       q: 'シチュエーション',
       // 下の方が押しやすいので、よく使うものほど下に置く
-      body: () => `<div class="auto-list">${SIT_ORDER.map((v) => `<button class="auto-opt ${d.situation === v ? 'on' : ''}" data-act="sit" data-v="${v}">${SIT_LABEL[v] || v}</button>`).join('')}</div>`,
+      body: () => `${table ? `
+        <div class="auto-free-row"><button class="check ${tk.free ? 'on' : ''}" data-act="tk-free" role="checkbox" aria-checked="${tk.free}"><span class="pick-box">${icon.check}</span>任意入力<small>（2つ以上前のハンド。卓の人全員から選びます）</small></button></div>
+        ${tk.prev ? '' : '<p class="auto-note auto-free-note">「次へ」を押したハンドがまだないため、任意入力と同じく、人とボタンの席を選びます</p>'}` : ''}
+        <div class="auto-list">${SIT_ORDER.map((v) => `<button class="auto-opt ${d.situation === v ? 'on' : ''}" data-act="sit" data-v="${v}">${SIT_LABEL[v] || v}</button>`).join('')}</div>`,
       ok: () => !!d.situation,
       noNext: true,
-      next: () => 'hero',
+      next: () => (table ? 'orig' : 'hero'),
     },
     hero: {
       q: 'プレイヤー情報',
@@ -104,6 +205,39 @@ export function openHHAuto({ playerId } = {}) {
           ${seats ? `<div class="seat-row">${seats.map((s) => `<span class="seat ${s.hero ? 'is-hero' : ''}">${esc(s.pos)}${s.hero ? '<small>P</small>' : ''}</span>`).join('')}</div>` : ''}`;
       },
       ok: () => orderInfo(d.heroPos, d.villains).slots.includes(d.heroSlot),
+      next: () => 'rate',
+    },
+    // ---------- 計測卓：オリジナル・コーラー・ボタンの席 ----------
+    orig: {
+      q: 'オリジナル（raise 側）',
+      sub: () => (tk.auto ? '1つ前のハンドから選びました。直すときはタップ' : '1人選ぶと次へ進みます'),
+      body: () => peopleHTML('orig'),
+      ok: () => !!tk.orig,
+      next: () => 'callers',
+    },
+    callers: {
+      q: 'コーラー',
+      sub: () => (tk.auto ? '1つ前のハンドから選びました。直すときはタップ' : '1人以上選んで「次へ」'),
+      body: () => `${peopleHTML('callers')}<p class="auto-note">${tk.callers.length >= 2 ? `<b class="auto-mw">マルチウェイ</b>（${tk.callers.length + 1}人）` : tk.callers.length ? 'ヘッズアップ' : '&nbsp;'}</p>`,
+      ok: () => tk.callers.length > 0,
+      next: () => (tkFree() ? 'btn' : 'rate'),
+    },
+    btn: {
+      q: 'そのハンドのボタンの席',
+      sub: () => 'ボタンだった席をタップ（空席ならデッドボタン）',
+      body: () => {
+        const L = freeLayout();
+        const ps = parts();
+        return `
+          <div class="auto-free-row">
+            <button class="check ${tk.straddle ? 'on' : ''}" data-act="tk-str" role="checkbox" aria-checked="${tk.straddle}"><span class="pick-box">${icon.check}</span>ストラドル</button>
+            <button class="check ${tk.oneBig ? 'on' : ''}" data-act="tk-ob" role="checkbox" aria-checked="${tk.oneBig}"><span class="pick-box">${icon.check}</span>ワンビッグ</button>
+          </div>
+          <div class="auto-ppl">${T.seats.map((s, i) => `<button class="auto-opt auto-person ${tk.btn === i ? 'on' : ''}" data-act="tk-btn" data-v="${i}"><b>${i + 1}番</b><span>${s ? esc(whoName(whoOf(s))) : '空席'}</span>${L?.labels[i] ? `<em>${L.labels[i]}</em>` : ''}</button>`).join('')}</div>
+          ${tk.btn != null ? `<div class="seat-row">${ps.map((p) => `<span class="seat ${p.pos ? '' : 'is-folded'}">${esc(p.label || '?')}<small class="seat-name">${esc(p.name)}</small></span>`).join('')}</div>
+          ${screens.btn.ok() ? '' : '<p class="auto-note">選んだ人のポジションが決まりません。ボタンの席を確かめてください</p>'}` : ''}`;
+      },
+      ok: () => { const L = freeLayout(); return !!(L && L.ok && parts().every((p) => p.pos)); },
       next: () => 'rate',
     },
     rate: {
@@ -183,7 +317,7 @@ export function openHHAuto({ playerId } = {}) {
     const o = r.options;
     const seatChips = ss.map((s, i) => `
       <span class="seat ${i === r.toAct ? 'is-active' : ''} ${r.folded[i] ? 'is-folded' : ''}">
-        ${esc(s.pos)}${r.allIn[i] ? '<em class="seat-ai">AI</em>' : ''}
+        ${esc(s.pos)}${table ? `<small class="seat-name">${esc([...s.name].slice(0, 4).join(''))}</small>` : ''}${r.allIn[i] ? '<em class="seat-ai">AI</em>' : ''}
         ${st.committed[i] ? `<span class="seat-amt">${st.committed[i]}</span>` : ''}
       </span>`).join('');
     const board = sortBoard(d.board.slice(0, BOARD_RANGE[k][1]).filter(Boolean));
@@ -249,10 +383,11 @@ export function openHHAuto({ playerId } = {}) {
   // ---------- 最終画面：ハンド・出力の確認・備考 ----------
   const entry = () => ({
     situation: d.situation,
-    multiway: d.villains.length >= 2,
+    multiway: isMulti(),
+    straddle: straddleOn(),
     heroPos: d.heroPos,
     pfAction: d.pfAction,
-    villainPos: POSITIONS.filter((v) => d.villains.includes(v)),
+    villainPos: sortPositions(d.villains),
     board: d.board.filter(Boolean),
     cards: [...d.cards],
     action: sanitizeAction(d.action).trim(),
@@ -273,24 +408,33 @@ export function openHHAuto({ playerId } = {}) {
   const refreshTokens = (root) => {
     root.querySelectorAll('[data-tf]').forEach((i) => i.classList.toggle('is-target', i.dataset.tf === activeField));
   };
-  const handPicker = () => {
-    const used = new Set(d.board.filter(Boolean));
+  const handPicker = (cards = d.cards, others = []) => {
+    const used = new Set([...d.board.filter(Boolean), ...others]);
     const grid = SUITS.map((s) => RANKS.map((r) => {
       const c = r + s;
-      const st = d.cards.includes(c) ? 'on' : used.has(c) ? 'off' : '';
+      const st = cards.includes(c) ? 'on' : used.has(c) ? 'off' : '';
       return `<button class="cp-card s-${s} ${st}" data-act="hand" data-c="${c}" ${st === 'off' ? 'disabled' : ''}><b>${r}</b><i>${SYM[s]}</i></button>`;
     }).join('')).join('');
-    return `<div class="act-board"><span class="hand">${[0, 1].map((i) => cardHTML(sortCards(d.cards)[i], 'lg')).join('')}</span><span class="hint">0〜2枚（わからなければ空のままでOK）</span></div>
+    return `<div class="act-board"><span class="hand">${[0, 1].map((i) => cardHTML(sortCards(cards)[i], 'lg')).join('')}</span><span class="hint">0〜2枚（わからなければ空のままでOK）</span></div>
       <div class="cp-grid auto-cards">${grid}</div>`;
   };
   screens.final = {
     q: 'ハンドと確認',
     enter: () => {
       // アクションを作り直す（入力内容が変わっていなければ手直しを残す）
-      const gen = actionString(engine().streets);
+      const streets = engine().streets;
+      if (table) {
+        parts().forEach((p, i) => {
+          const pr = perOf(p.key);
+          const gen = actionFor(streets, i);
+          if (gen !== pr.actionBase) { pr.action = gen; pr.actionBase = gen; }
+        });
+        return;
+      }
+      const gen = actionString(streets);
       if (gen !== d.actionBase) { d.action = gen; d.actionBase = gen; }
     },
-    body: () => `
+    body: () => (table ? finalTableHTML() : `
       <div class="auto-sub">プレイヤーのハンド</div>
       ${handPicker()}
       <div class="auto-sub">最終出力</div>
@@ -303,10 +447,54 @@ export function openHHAuto({ playerId } = {}) {
       ${tokenRow('アクション', ACTION_TOKENS, 'arrows')}
       ${tokenRow('数字', DIGIT_TOKENS, 'none')}
       ${tokenRow('備考', NOTE_TOKENS, 'bs')}
-      `,
+      `),
     ok: () => true,
     noNext: true,
     next: () => null,
+  };
+
+  // 最後の画面（計測卓）：参加者のタブごとに、ハンド・出力・アクション・備考
+  const finalTableHTML = () => {
+    const ps = savable();
+    const p = curPart();
+    const meP = parts().find((x) => x.who?.kind === 'me');
+    if (!p) return '<div class="todo-box">保存できる参加者がいません</div>';
+    const pr = perOf(p.key);
+    const others = ps.filter((x) => x.key !== p.key).flatMap((x) => perOf(x.key).cards);
+    return `
+      <nav class="tabs auto-tabs">${ps.map((x) => `<button class="tab ${x.key === p.key ? 'active' : ''}" data-act="tk-tab" data-v="${x.key}">${esc(x.name)}<em>${esc(x.pos)}${x.pf}</em></button>`).join('')}</nav>
+      ${meP ? `<p class="auto-note auto-me-note">自分（${esc(meP.pos)}）には保存しません</p>` : ''}
+      <div class="auto-sub">${esc(p.name)} のハンド</div>
+      ${handPicker(pr.cards, others)}
+      <div class="auto-sub">最終出力（${esc(p.name)} に保存される HH）</div>
+      <div class="auto-preview" id="auto-preview">${hhLineHTML(entryFor(p))}</div>
+      <div class="tf-row"><span class="tf-label">アクション</span>
+        <input type="text" class="mono ${activeField === 'action' ? 'is-target' : ''}" data-tf="action" value="${esc(pr.action)}" inputmode="${kbd ? 'text' : 'none'}" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+      <div class="tf-row"><span class="tf-label">備考</span>
+        <input type="text" class="mono ${activeField === 'note' ? 'is-target' : ''}" data-tf="note" value="${esc(pr.note)}" inputmode="${kbd ? 'text' : 'none'}" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+      <div class="tf-hint-row"><p class="tf-hint">参加者ごとに入力できます（タブで切り替え）。ボタンは、選んでいる欄（緑の枠）に入力されます</p>${kbdButtonHTML(kbd)}</div>
+      ${tokenRow('アクション', ACTION_TOKENS, 'arrows')}
+      ${tokenRow('数字', DIGIT_TOKENS, 'none')}
+      ${tokenRow('備考', NOTE_TOKENS, 'bs')}`;
+  };
+  /** 計測卓：参加者それぞれに、その人から見た HH を保存する（自分は除く。名前なしの人は卓の仮データに持つ） */
+  const saveTable = () => {
+    const t = ensureTable();
+    const now = Date.now();
+    const added = [], skipped = [];
+    for (const p of savable()) {
+      const en = entryFor(p);
+      let list = null, owner = null;
+      if (p.who?.kind === 'player') { owner = findPlayer(p.who.id); list = owner?.hh; }
+      else if (p.who?.kind === 'anon' && t.anons[p.who.aid]) { const a = t.anons[p.who.aid]; list = (a.hh ||= []); }
+      if (!list) continue;
+      if (hasSame({ hh: list }, 'hh', en)) { skipped.push(p.name); continue; }
+      list.push({ id: uid('h'), ...en, at: now });
+      if (owner) owner.updatedAt = now;
+      added.push(p.name);
+    }
+    commit();
+    return { added, skipped };
   };
 
   // render 内で差し替える（guard から呼べるように）
@@ -324,7 +512,7 @@ export function openHHAuto({ playerId } = {}) {
       el.innerHTML = `
         <header class="auto-bar">
           <button class="auto-nav" data-act="back" aria-label="前の画面に戻る">${icon.back}<span>戻る</span></button>
-          <div class="auto-title">HH 自動入力<small>${esc(player.name)}</small></div>
+          <div class="auto-title">HH 自動入力<small>${table ? '計測卓' : esc(player.name)}</small></div>
           ${infoButtonHTML('', 'hh')}
           <button class="auto-nav auto-quit" data-act="quit" aria-label="入力を破棄して終了"><span>破棄</span>${icon.close}</button>
         </header>
@@ -334,12 +522,17 @@ export function openHHAuto({ playerId } = {}) {
       const summary = el.querySelector('#auto-summary');
 
       const summaryText = () => {
-        const parts = [];
-        if (d.situation) parts.push(d.situation + (d.villains.length >= 2 ? 'm' : ''));
-        if (d.heroPos) parts.push(`${d.heroPos}${d.pfAction || ''}`);
-        if (d.villains.length) parts.push(POSITIONS.filter((v) => d.villains.includes(v)).join('&'));
-        if (num(d.open) > 0) parts.push(`${rateLabel(d.rate)}・open ${d.open}`);
-        return parts.join('　');
+        const out = [];
+        if (d.situation) out.push(d.situation + (isMulti() ? 'm' : '') + (straddleOn() ? 's' : ''));
+        if (table) {
+          const ps = parts();
+          if (ps.length) out.push(ps.map((p) => `${p.pos || '?'}${p.pf} ${p.name}`).join('／'));
+        } else {
+          if (d.heroPos) out.push(`${d.heroPos}${d.pfAction || ''}`);
+          if (d.villains.length) out.push(sortPositions(d.villains).join('&'));
+        }
+        if (num(d.open) > 0) out.push(`${rateLabel(d.rate)}・open ${d.open}`);
+        return out.join('　');
       };
 
       // 表題の右のボタン（キーボードと重ならないよう上に置く）
@@ -419,6 +612,7 @@ export function openHHAuto({ playerId } = {}) {
         if (tf) {
           const v = tf === 'action' ? sanitizeAction(e.target.value) : sanitizeNote(e.target.value);
           if (v !== e.target.value) e.target.value = v;
+          if (table) { const p = curPart(); if (p) { perOf(p.key)[tf] = v; body.querySelector('#auto-preview').innerHTML = hhLineHTML(entryFor(p)); } return; }
           d[tf] = v;
           body.querySelector('#auto-preview').innerHTML = hhLineHTML(entry());
           return;
@@ -487,7 +681,24 @@ export function openHHAuto({ playerId } = {}) {
             return;
           }
           case 'next': goNext(); return;
-          case 'sit': d.situation = v; goNext(); return;
+          case 'sit':
+            d.situation = v;
+            if (table) {
+              // L・iso・SRP は1つ前のハンドから選んで、レートとオープン額へ（戻ると選ぶ画面で直せる）
+              if (autoPick()) { stack.push('orig', 'callers', 'rate'); draw(); return; }
+              if (!tkFree() && AUTO_SITS.has(v)) toast('1つ前のハンドと合わないため、オリジナルとコーラーを選んでください');
+            }
+            goNext(); return;
+          case 'tk-free': tk.free = !tk.free; tk.orig = null; tk.callers = []; tk.btn = null; break;
+          case 'tk-orig':
+            tk.orig = v; tk.callers = tk.callers.filter((x) => x !== v); tk.auto = false;
+            goNext(); return;
+          case 'tk-callers':
+            tk.callers = tk.callers.includes(v) ? tk.callers.filter((x) => x !== v) : [...tk.callers, v]; tk.auto = false;
+            break;
+          case 'tk-btn': tk.btn = Number(v); break;
+          case 'tk-str': tk.straddle = !tk.straddle; break;
+          case 'tk-ob': tk.oneBig = !tk.oneBig; break;
           case 'hero': d.heroPos = v; d.heroSlot = null; if (screens.hero.ok()) { goNext(); return; } break;
           case 'pf': d.pfAction = v; if (screens.hero.ok()) { goNext(); return; } break;
           case 'vil':
@@ -532,10 +743,19 @@ export function openHHAuto({ playerId } = {}) {
             return;
           case 'hand': {
             const c = b.dataset.c;
-            d.cards = d.cards.includes(c) ? d.cards.filter((x) => x !== c) : d.cards.length < 2 ? [...d.cards, c] : [d.cards[1], c];
+            const pick = (cs) => (cs.includes(c) ? cs.filter((x) => x !== c) : cs.length < 2 ? [...cs, c] : [cs[1], c]);
+            if (table) { const p = curPart(); if (p) perOf(p.key).cards = pick(perOf(p.key).cards); } else d.cards = pick(d.cards);
             break;
           }
+          case 'tk-tab': tk.tab = v; break;
           case 'save': {
+            if (table) {
+              const { added, skipped } = saveTable();
+              close({ force: true });
+              if (added.length) toast(`HHを追加しました（${added.join('・')}）${skipped.length ? `。${skipped.join('・')}は同じHHがあるため追加なし` : ''}`);
+              else toast('同じHHがすでにあるため、追加しませんでした');
+              return;
+            }
             const en = entry();
             if (hasSame(player, 'hh', en)) {
               // 完全に同じHHがあれば追加しない

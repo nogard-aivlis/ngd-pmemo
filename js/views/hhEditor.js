@@ -2,7 +2,7 @@
 import { state, uid, commit, findPlayer, useRate, POSITIONS, SITUATIONS, seatOk, PF_ACTIONS, SIT_LABEL, PF_LABEL } from '../store.js';
 import { esc, fmtRatio, rateLabel } from '../format.js';
 import { cardHTML, sortCards, sortBoard } from '../cards.js';
-import { hhLineHTML, villainList, ACTION_TOKENS, NOTE_TOKENS, DIGIT_TOKENS, sanitizeAction, sanitizeNote, setKeyboard, kbdButtonHTML, tokHTML } from '../hh.js';
+import { hhLineHTML, villainList, sortPositions, ACTION_TOKENS, NOTE_TOKENS, DIGIT_TOKENS, sanitizeAction, sanitizeNote, setKeyboard, kbdButtonHTML, tokHTML } from '../hh.js';
 import { icon } from '../icons.js';
 import { openSheet, confirmDialog, toast } from '../ui.js';
 import { openCardPicker } from './cardPicker.js';
@@ -25,7 +25,7 @@ const emptyOf = {
   rfi: (rate) => ({ position: null, amount: '', limp: false, cards: [], rate: rate || defaultRate(), vsPos: null, vsAct: null, vsAmount: '', vsJam: false, myAct: null }),
   coldcall: (rate, three = false) => ({ position: null, villainPos: null, amount: '', three, cards: [], rate: rate || defaultRate() }),  // three: 3cc（3betへのコールドコール）
   threebet: (rate) => ({ position: null, villainPos: null, openAmount: '', amount: '', cc: 0, cards: [], rate: rate || defaultRate() }),
-  hh: () => ({ situation: null, multiway: false, heroPos: null, pfAction: null, villainPos: [], board: [], cards: [], action: '', note: '' }),
+  hh: () => ({ situation: null, multiway: false, straddle: false, heroPos: null, pfAction: null, villainPos: [], board: [], cards: [], action: '', note: '' }),
 };
 
 /**
@@ -47,7 +47,7 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
     d[edit.kind] = { ...d[edit.kind], ...copy };
     if (edit.kind !== 'hh') d[edit.kind].amount = String(entry.amount ?? '');
     if (edit.kind === 'threebet') { d.threebet.openAmount = String(entry.openAmount ?? ''); d.threebet.cc = Number(entry.cc) || 0; }
-    if (edit.kind === 'hh') { d.hh.villainPos = villainList(entry); d.hh.multiway = !!entry.multiway; }
+    if (edit.kind === 'hh') { d.hh.villainPos = villainList(entry); d.hh.multiway = !!entry.multiway; d.hh.straddle = !!entry.straddle; }
     if (edit.kind === 'coldcall') d.coldcall.three = !!entry.three;
     if (edit.kind === 'rfi') {
       d.rfi.limp = !!entry.limp;
@@ -68,7 +68,7 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
     threebet: () => !!(d.threebet.position || d.threebet.villainPos || d.threebet.openAmount !== '' || d.threebet.amount !== '' || d.threebet.cc > 0 || d.threebet.cards.length),
     hh: () => {
       const h = d.hh;
-      return !!(h.situation || h.multiway || h.heroPos || h.pfAction || h.villainPos.length || h.board.length || h.cards.length || h.action || h.note);
+      return !!(h.situation || h.multiway || h.straddle || h.heroPos || h.pfAction || h.villainPos.length || h.board.length || h.cards.length || h.action || h.note);
     },
   };
   const errors = () => {
@@ -278,7 +278,10 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
             <div class="field">
               <div class="field-label-row">
                 <span class="field-label">シチュエーション</span>
-                <button class="check ${d.hh.multiway ? 'on' : ''}" data-act="multiway" role="checkbox" aria-checked="${d.hh.multiway}"><span class="pick-box">${icon.check}</span>マルチウェイ</button>
+                <span class="hh-sit-checks">
+                  <button class="check ${d.hh.multiway ? 'on' : ''}" data-act="multiway" role="checkbox" aria-checked="${d.hh.multiway}"><span class="pick-box">${icon.check}</span>マルチウェイ</button>
+                  <button class="check ${d.hh.straddle ? 'on' : ''}" data-act="straddle" role="checkbox" aria-checked="${d.hh.straddle}"><span class="pick-box">${icon.check}</span>ストラドル</button>
+                </span>
               </div>
               ${segL('hh', 'situation', SITUATIONS.map((v) => [v, SIT_LABEL[v] || v]))}
             </div>
@@ -408,15 +411,20 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
             d.hh.multiway = !d.hh.multiway;
             draw();
             break;
+          case 'straddle':
+            d.hh.straddle = !d.hh.straddle;
+            draw();
+            break;
           case 'pickm': {
             const v = b.dataset.v;
-            const arr = d.hh.villainPos;
-            if (arr.includes(v)) arr.splice(arr.indexOf(v), 1);
+            // 外すときは同じポジションをまとめて外す（計測卓の HH の EP 同士などは、外さない限り人数分残る）
+            let arr = d.hh.villainPos;
+            if (arr.includes(v)) arr = arr.filter((x) => x !== v);
             else {
-              arr.push(v);
+              arr = [...arr, v];
               if (arr.length === 2) d.hh.multiway = true; // 2人以上になったら自動でマルチウェイON
             }
-            d.hh.villainPos = POSITIONS.filter((p) => arr.includes(p));
+            d.hh.villainPos = sortPositions(arr);
             draw();
             break;
           }
@@ -458,12 +466,12 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
             const src = JSON.parse(JSON.stringify(entry));
             const vs = villainList(src);
             if (!vs.length) { toast('相手のポジションが入っていないHHはコピーできません'); break; }
-            const goPick = (newPos) => openPlayerPick({
+            const goPick = (newPos, nth = 0) => openPlayerPick({
               title: `${newPos} にいたプレイヤーを選ぶ`,
               hint: 'ポジションを入れ替えたHHを、このプレイヤーに追加します（ハンドは空になります）',
               excludeId: playerId,
               onPick: (targetId) => {
-                const { entry: swapped, actionOk } = swapHH(src, newPos);
+                const { entry: swapped, actionOk } = swapHH(src, newPos, nth);
                 close({ force: true });
                 setTimeout(() => {
                   openHHEditor({ playerId: targetId, only: 'hh', preset: swapped, onSaved });
@@ -471,8 +479,14 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
                 }, 250);
               },
             });
+            // 同じポジションが複数あるときは「EP（1人目）」「EP（2人目）」（アクション順）
+            const opts = vs.map((p, i) => {
+              const same = vs.filter((x) => x === p).length;
+              const nth = vs.slice(0, i).filter((x) => x === p).length;
+              return { label: same > 1 ? `${p}（${nth + 1}人目）` : p, pos: p, nth };
+            });
             if (vs.length === 1) goPick(vs[0]);
-            else openChoice({ title: 'どの相手の視点にしますか？', message: 'コピー先のプレイヤーがいたポジションを選んでください', options: vs, onPick: goPick });
+            else openChoice({ title: 'どの相手の視点にしますか？', message: 'コピー先のプレイヤーがいたポジションを選んでください', options: opts.map((o) => o.label), onPick: (label) => { const o = opts.find((x) => x.label === label); goPick(o.pos, o.nth); } });
             break;
           }
           case 'delete': {
@@ -507,7 +521,7 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
               hh: () => {
                 const h = d.hh;
                 return {
-                  situation: h.situation, multiway: !!h.multiway, heroPos: h.heroPos, pfAction: h.pfAction, villainPos: [...h.villainPos],
+                  situation: h.situation, multiway: !!h.multiway, straddle: !!h.straddle, heroPos: h.heroPos, pfAction: h.pfAction, villainPos: [...h.villainPos],
                   board: [...h.board], cards: [...h.cards], action: h.action.trim(), note: h.note.trim(),
                 };
               },
