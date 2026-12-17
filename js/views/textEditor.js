@@ -1,9 +1,10 @@
 // 外見・メモだけを書き足す画面（詳細表示の「＋ 追加」から開く）
-import { commit, findPlayer } from '../store.js';
+import { commit, findPlayer, sameText } from '../store.js';
 import { esc } from '../format.js';
 import { icon } from '../icons.js';
 import { openSheet, confirmDialog, toast } from '../ui.js';
 import { infoButtonHTML } from './info.js';
+import { attachLooks } from './looks.js';
 
 const LABEL = { appearance: '外見', memo: 'メモ' };
 
@@ -34,10 +35,12 @@ export function openTextEditor({ playerId, field }) {
               <span class="field-label">${LABEL[field]}<small>（今の内容の続きに書けます）</small></span>
               <textarea id="txt" rows="6"></textarea>
             </label>
+            ${field === 'appearance' ? '<div class="lk-wrap" id="lk-app"></div>' : ''}
           </div>
         </div>`;
       const ta = el.querySelector('#txt');
       ta.value = initial;
+      if (field === 'appearance') attachLooks(el.querySelector('#lk-app'), ta); // 外見の候補（v47〜）
       const autoGrow = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 2 + 'px'; };
       autoGrow();
       ta.addEventListener('input', () => { value = ta.value; autoGrow(); });
@@ -54,6 +57,7 @@ export function openTextEditor({ playerId, field }) {
         if (b.dataset.act === 'save') {
           const v = value.replace(/\s+$/, ''); // 末尾の空行は保存しない
           if (v !== (p[field] || '')) {
+            if (field === 'appearance' && !sameText(p[field], v)) p.appearanceAt = Date.now(); // 外見の更新日（改行・空白だけでは変えない）
             p[field] = v;
             p.updatedAt = Date.now();
             commit();

@@ -7,6 +7,8 @@ import { icon } from '../icons.js';
 import { infoButtonHTML } from './info.js';
 import { hasStats, statsTableHTML } from '../track.js';
 
+/** 外見の更新日：今年なら 12/18、それより前は 2025/12/18（v47〜） */
+const ymdShort = (t) => { const d = new Date(t); const m = `${d.getMonth() + 1}/${d.getDate()}`; return d.getFullYear() === new Date().getFullYear() ? m : `${d.getFullYear()}/${m}`; };
 const md = (t) => { if (!t) return ''; const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
 const newer = (a, b) => (b.at || 0) - (a.at || 0);
 // ポジション順（EP→…→BB、未選択は最後）
@@ -124,7 +126,7 @@ export function detailHTML(p) {
           </div>
           ${traits.length ? `<ul class="traits">${traits.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
         </div>
-        ${section({ key: 'app', title: '外見', body: textBody(p.appearance, '未入力'), textField: 'appearance' })}
+        ${section({ key: 'app', title: `外見${p.appearance?.trim() && p.appearanceAt ? `<small class="dt-app-at">${ymdShort(p.appearanceAt)} 更新</small>` : ''}`, body: textBody(p.appearance, '未入力'), textField: 'appearance' })}
         ${hasStats(p.stats) ? section({ key: 'vpip', title: 'VPIP / PFR / 3bet / Ft3', body: statsTableHTML(p.stats) }) : ''}
         ${section({ key: 'rfi', title: 'RFI', body: rfiRows(p), addKind: 'rfi', range: { scene: 'rfi' } })}
         ${section({ key: 'cc', title: 'cc', body: ccRows(p, false), addKind: 'coldcall', range: { scene: 'vsrfi', kind: 'cc' } })}

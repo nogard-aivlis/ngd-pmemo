@@ -1,8 +1,9 @@
 // 新規プレイヤー追加画面／編集画面（共通）
-import { state, uid, commit, findPlayer } from '../store.js';
+import { state, uid, commit, findPlayer, sameText } from '../store.js';
 import { esc } from '../format.js';
 import { icon } from '../icons.js';
 import { openSheet, confirmDialog, toast } from '../ui.js';
+import { attachLooks } from './looks.js';
 import { openPicker } from './picker.js';
 import { infoButtonHTML } from './info.js';
 import { appNamesHTML, addAppName, removeAppName } from './appNames.js';
@@ -89,6 +90,7 @@ export function openEditor({ playerId = null, presetAffId = null, presetName = '
               <span class="field-label">外見</span>
               <textarea id="f-app" rows="2" placeholder="服装・髪型・アイコンなど"></textarea>
             </label>
+            <div class="lk-wrap" id="lk-app"></div>
 
             <label class="field">
               <span class="field-label">メモ</span>
@@ -105,6 +107,7 @@ export function openEditor({ playerId = null, presetAffId = null, presetName = '
 
       nameInput.value = draft.name;
       appInput.value = draft.appearance;
+      attachLooks($('#lk-app'), appInput); // 外見の候補（v47〜）
       memoInput.value = draft.memo;
       el.querySelectorAll('[data-trait]').forEach((inp) => { inp.value = draft.traits[+inp.dataset.trait]; });
 
@@ -196,6 +199,10 @@ export function openEditor({ playerId = null, presetAffId = null, presetName = '
               memo: draft.memo,
               updatedAt: now,
             };
+            // 外見の更新日（v47〜）：改行・空白だけの変更では変えない
+            const oldApp = playerId ? findPlayer(playerId)?.appearance : '';
+            const oldAt = playerId ? findPlayer(playerId)?.appearanceAt ?? null : null;
+            data.appearanceAt = sameText(oldApp, draft.appearance) ? oldAt : now;
             // 新規作成した所属・タグのうち、選ばれているものだけ本体に追加
             state.affiliations.push(...newAffs.filter((a) => draft.affiliationIds.includes(a.id)));
             state.tags.push(...newTags.filter((t) => draft.tagIds.includes(t.id)));

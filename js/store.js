@@ -45,6 +45,7 @@ export const PF_LABEL = { o: 'オリジナル', c: 'コーラー' };
      tagIds: [id...],
      traits: ['', '', ''],     // 特徴3行
      appearance, memo,
+     appearanceAt: number | null,      // 外見を最後に書き換えた日時（v47〜。改行・空白だけの変更では変えない。古いデータは null）
      seatedDay: 'YYYY-MM-DD' | null,   // 同卓ONにした営業日。今日の営業日と一致すればON
      rfi:      [{ id, position, amount, cards:[], rate:{sb,bb,ante}, at }],
      coldcall: [{ id, position, villainPos, amount, three, cards:[], rate:{sb,bb,ante}, at }],  // cc：amount は相手のオープン額。three=true なら3cc（amount は相手の3bet額）
@@ -161,6 +162,7 @@ export function migrate(raw) {
   s.players = (s.players || []).map((p) => ({
     affiliationIds: [], tagIds: [], traits: ['', '', ''], appearance: '', memo: '',
     seatedDay: null, rfi: [], coldcall: [], threebet: [], hh: [], ranges: {}, stats: {}, createdAt: null, updatedAt: null,
+    appearanceAt: null, // v47：外見の更新日
     ...p,
     appNames: cleanAppNames(p?.appNames), // v44：アプリ上の名前
   }));
@@ -221,6 +223,9 @@ function scheduleSave() {
   saveTimer = setTimeout(flush, 250);
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && saveTimer) flush(); });
+
+/** 改行・空白を除いて同じ文字か（外見の更新日を変えるかどうか。v47〜） */
+export const sameText = (a, b) => String(a || '').replace(/\s+/g, '') === String(b || '').replace(/\s+/g, '');
 
 /** 変更を確定：保存予約＋再描画 */
 export function commit() { scheduleSave(); emit(); }
