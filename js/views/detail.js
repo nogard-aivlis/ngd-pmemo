@@ -125,7 +125,7 @@ export function detailHTML(p) {
           ${traits.length ? `<ul class="traits">${traits.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
         </div>
         ${section({ key: 'app', title: '外見', body: textBody(p.appearance, '未入力'), textField: 'appearance' })}
-        ${hasStats(p.stats) ? section({ key: 'vpip', title: 'VPIP / PFR / 3bet', body: statsTableHTML(p.stats) }) : ''}
+        ${hasStats(p.stats) ? section({ key: 'vpip', title: 'VPIP / PFR / 3bet / Ft3', body: statsTableHTML(p.stats) }) : ''}
         ${section({ key: 'rfi', title: 'RFI', body: rfiRows(p), addKind: 'rfi', range: { scene: 'rfi' } })}
         ${section({ key: 'cc', title: 'cc', body: ccRows(p, false), addKind: 'coldcall', range: { scene: 'vsrfi', kind: 'cc' } })}
         ${section({ key: 'cc3', title: '3cc', body: ccRows(p, true), addKind: 'coldcall', three: true, range: { scene: 'vsrfi', kind: '3cc' } })}

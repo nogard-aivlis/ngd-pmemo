@@ -84,7 +84,7 @@ function tbStatLine(p) {
   return `<div class="stat">${statKey('3bet', { scene: 'vsrfi', kind: '3bet' })}<div class="stat-v">${body}</div></div>`;
 }
 
-/** 計測卓の数字：VPIP / PFR / 3bet（ハンド数）。1ハンドも数えていなければ出さない */
+/** 計測卓の数字：VPIP / PFR / 3bet / Ft3（ハンド数）。1ハンドも数えていなければ出さない */
 function vpipStatLine(p) {
   const r = statRates(p.stats);
   if (!r.hands) return '';

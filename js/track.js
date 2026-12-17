@@ -1,6 +1,6 @@
 // 計測卓：席・ボタン・プリフロップの最初のアクションから VPIP / PFR / 3bet を数える
 // 画面は views/table.js。ここは計算と卓の操作、計測の表示用の文字・表（commit は呼ぶ側で行う）
-import { state, businessDay, findPlayer, cleanAppNames } from './store.js';
+import { state, businessDay, findPlayer, cleanAppNames, uid, useRate, seatOk, POSITIONS } from './store.js';
 import { esc } from './format.js';
 import { hasSame } from './dedup.js';
 
@@ -20,13 +20,18 @@ const BACK_POS = ['CO', 'HJ', 'LJ', 'MP'];
    straddle: ストラドルあり（外すまで続く）
    oneBig:   ワンビッグ（SB なし。「次へ」で外れる）
    acts:     { 席の index: 'f' | 'c' | 'r' | 'x' }（入力中のハンド。最初のアクションだけ）
-   anons:    { aid: { stats, hh?, name?, tmp? } }（名前なしの人の計測と HH。営業日が変わると消える。登録・付け替えでプレイヤーに移す）
+   amts:     { 席の index: 額 }（入力中のハンドで raise した人の額。オープン額・3bet 額など。v45〜）
+   resp:     { 席の index: 'f' | 'c' | 'r' }（オープンした人が 3bet（cold 4bet）を受けた後のアクション。v45〜）
+   board:    ['Kh', …]（入力中のハンドのボード。「次へ」でそのハンドの記録に移して空にする。v45〜）
+   rate:     { id, sb, bb, ante } | null（卓のレート。null なら前回のレート。記録と HH 入力に使う。v45〜）
+   anons:    { aid: { stats, hh?, rfi?, coldcall?, threebet?, name?, tmp? } }（名前なしの人の計測と HH・記録。営業日が変わると消える。登録・付け替えでプレイヤーに移す）
              name：スクショから読んだ名前（未登録の人。表示は「名前なし（name）」。v44〜）
              tmp：スクショから読んで「仮」で座らせた人（確定するまで。v44〜）
                   { text（読んだ名前）, unread（読めなかった）, cands:[候補], similar:[似ている名前の候補] }
                   候補 = { who:{ kind:'player', id } | { kind:'me' }, why:'name'|'app'|'similar'|'seat', by? }
-   undo:     [{ button, oneBig, straddle, acts, rows:[{ seat, who, pos, act, d }] }]（新しいものが最後。5回まで）
+   undo:     [{ button, oneBig, straddle, acts, rows:[{ seat, who, pos, act, d }], amts, resp, board, rate, recs }]（新しいものが最後。5回まで）
              rows はプリフロップのアクション順。HH の入力（1つ前のハンド）にも使う（seat・act・straddle は v43〜）
+             amts・resp・board・rate・recs は v45〜。recs＝「次へ」で自動で作った記録 [{ who, kind, id }]（「戻る」で消す）
    hands:    今日数えたハンド数
  }
 */
@@ -41,6 +46,7 @@ export function ensureTable() {
     t = state.table = newTable(9);
   }
   t.acts ||= {}; t.anons ||= {}; t.undo ||= []; t.hands ||= 0;
+  t.amts ||= {}; t.resp ||= {}; if (!Array.isArray(t.board)) t.board = [];
   let me = false;
   t.seats = t.seats.map((s) => {
     if (!s) return null;
@@ -127,7 +133,8 @@ function statsOf(t, who) {
   if (who.kind === 'anon') return t.anons[who.aid]?.stats || null;
   return null;
 }
-const ZERO = () => ({ h: 0, v: 0, p: 0, to: 0, t: 0 });
+// fo：3bet を受けた後のアクションを入れた回数（Ft3 の分母）、ff：そのうち fold した回数（v45〜）
+const ZERO = () => ({ h: 0, v: 0, p: 0, to: 0, t: 0, fo: 0, ff: 0 });
 function addStats(stats, pos, d, sign = 1) {
   const o = (stats[pos] ||= ZERO());
   for (const k of Object.keys(ZERO())) o[k] = Math.max(0, (o[k] || 0) + sign * (d[k] || 0));
@@ -146,6 +153,7 @@ export function computeHand(t, L = layout(t)) {
   const walk = acts.slice(0, last).every((a) => a === 'f');
   const r1 = acts.indexOf('r');
   const r2 = r1 < 0 ? -1 : acts.indexOf('r', r1 + 1);
+  const r3 = r2 < 0 ? -1 : acts.indexOf('r', r2 + 1);
   const rows = [];
   L.order.forEach((i, k) => {
     if (walk && k === last) return;
@@ -156,9 +164,100 @@ export function computeHand(t, L = layout(t)) {
       if (k < r1 && a === 'c') d.to = 1;
       if (k === r2) d.t = 1;
     }
+    // Ft3：オープンした人が 3bet を受けて、その後のアクションを入れたとき（cold 4bet があったときは数えない）
+    const resp = t.resp?.[i];
+    if (k === r1 && r2 >= 0 && r3 < 0 && RESP.includes(resp)) { d.fo = 1; d.ff = resp === 'f' ? 1 : 0; }
     rows.push({ seat: i, who: whoOf(t.seats[i]), pos: L.labels[i], act: a, d });
   });
   return { ok: true, rows, walk };
+}
+
+const RESP = ['f', 'c', 'r'];
+
+/**
+ * 今のハンドの raise の流れ（席の index）。open＝1人目の raise、three＝2人目（3bet）、four＝3人目（cold 4bet）
+ * limpers＝オープンより前に call した人、callers＝オープンの後・3bet より前に call した人、callers3＝3bet の後に call した人
+ */
+export function raiseFlow(t, L = layout(t)) {
+  const none = { open: null, three: null, four: null, limpers: [], callers: [], callers3: [] };
+  if (!L.ok) return none;
+  const acts = L.order.map((i) => actOf(t, i, L));
+  const ks = acts.map((a, k) => (a === 'r' ? k : -1)).filter((k) => k >= 0);
+  const [k1 = -1, k2 = -1, k3 = -1] = ks;
+  const seatsBy = (from, to) => L.order.filter((i, k) => k > from && k < to && acts[k] === 'c');
+  const end = acts.length;
+  return {
+    open: k1 >= 0 ? L.order[k1] : null,
+    three: k2 >= 0 ? L.order[k2] : null,
+    four: k3 >= 0 ? L.order[k3] : null,
+    limpers: seatsBy(-1, k1 >= 0 ? k1 : end).filter((i) => i !== L.big),
+    callers: k1 >= 0 ? seatsBy(k1, k2 >= 0 ? k2 : end) : [],
+    callers3: k2 >= 0 ? seatsBy(k2, k3 >= 0 ? k3 : end) : [],
+  };
+}
+
+/** 卓のレート（{ sb, bb, ante }）。卓で選んでいなければ前回のレート */
+export function tableRate(t) {
+  const r = (t.rate && state.rates.find((x) => x.id === t.rate.id)) || t.rate || state.rates.find((x) => x.id === state.defaultRateId) || state.rates[0];
+  return r ? { sb: r.sb, bb: r.bb, ante: r.ante } : null;
+}
+/** 卓のレートを切り替える（ほかの入力の「次からのレート」も同じにする） */
+export function setTableRate(t, r) {
+  t.rate = { id: r.id, sb: r.sb, bb: r.bb, ante: r.ante };
+  useRate(r);
+}
+
+const RFI_POS = POSITIONS.filter((p) => p !== 'BB');
+const recPos = (pos) => hhPos(pos);
+const amtOf = (t, i) => (Number(t.amts?.[i]) > 0 ? Number(t.amts[i]) : null);
+/** 記録の保存先（プレイヤー・名前なしの人。自分には作らない） */
+function recTarget(t, who) {
+  if (who?.kind === 'player') return findPlayer(who.id) || null;
+  if (who?.kind === 'anon') return t.anons[who.aid] || null;
+  return null;
+}
+
+/**
+ * 「次へ」で自動で作る記録（RFI・cc・3cc・3bet）。額が分からないものは作らない。ハンドは空
+ *  - リンプした人：RFI の L（SB はそのまま SB の L）
+ *  - オープンした人：RFI（額。3bet・cold 4bet されたら相手の席・額と、その後のアクション）
+ *  - オープンの後に call した人：cc（相手＝オープンした人、額＝オープン額）
+ *  - 3bet した人：3bet（相手＝オープンした人、オープン額・3bet 額、間で call した人数）
+ *  - 3bet の後に call した人：3cc（相手＝3bet した人、額＝3bet 額）
+ * STR は EP として記録。RFI の席にない BB のオープン・リンプは作らない。相手の席がありえない組み合わせなら相手の席は空
+ * 戻り値 [{ seat, kind, item }]
+ */
+export function handRecords(t, L = layout(t)) {
+  const f = raiseFlow(t, L);
+  const rate = tableRate(t);
+  if (!rate) return [];
+  const out = [];
+  const pos = (i) => recPos(L.labels[i]);
+  const vil = (hero, v) => (seatOk(hero, v) ? v : null);
+  for (const i of f.limpers) {
+    if (!RFI_POS.includes(pos(i))) continue;
+    out.push({ seat: i, kind: 'rfi', item: { position: pos(i), limp: true, amount: null, cards: [], rate: { ...rate }, vsPos: null, vsAct: null, myAct: null, vsJam: false, vsAmount: null } });
+  }
+  if (f.open == null) return out;
+  const open = amtOf(t, f.open), op = pos(f.open);
+  if (open && RFI_POS.includes(op)) {
+    const vsSeat = f.four ?? f.three;
+    const myAct = f.three != null && RESP.includes(t.resp?.[f.open]) ? t.resp[f.open] : null;
+    out.push({ seat: f.open, kind: 'rfi', item: {
+      position: op, limp: false, amount: open, cards: [], rate: { ...rate },
+      vsPos: vsSeat != null ? pos(vsSeat) : null, vsAct: f.four != null ? 'c4' : f.three != null ? '3' : null,
+      myAct, vsJam: false, vsAmount: vsSeat != null ? amtOf(t, vsSeat) : null,
+    } });
+  }
+  if (open) {
+    for (const i of f.callers) out.push({ seat: i, kind: 'coldcall', item: { position: pos(i), villainPos: vil(pos(i), op), amount: open, three: false, cards: [], rate: { ...rate } } });
+  }
+  if (f.three != null) {
+    const three = amtOf(t, f.three), tp = pos(f.three);
+    if (open && three) out.push({ seat: f.three, kind: 'threebet', item: { position: tp, villainPos: vil(tp, op), openAmount: open, amount: three, cc: f.callers.length, cards: [], rate: { ...rate } } });
+    if (three) for (const i of f.callers3) out.push({ seat: i, kind: 'coldcall', item: { position: pos(i), villainPos: vil(pos(i), tp), amount: three, three: true, cards: [], rate: { ...rate } } });
+  }
+  return out;
 }
 
 const nextActive = (t, from) => {
@@ -176,6 +275,7 @@ export function nextHand(t) {
   if (t.button == null) return { error: 'ボタンの位置を決めてください（席を長押し →「ここをボタンにする」）' };
   if (!L.ok) return { error: '参加している人が2人以上必要です' };
   const res = computeHand(t, L);
+  const recDefs = handRecords(t, L);
   const now = Date.now();
   const rows = [];
   for (const r of res.rows) {
@@ -185,11 +285,24 @@ export function nextHand(t) {
     touch(r.who, now);
     rows.push({ seat: r.seat, who: r.who, pos: r.pos, act: r.act, d: r.d });
   }
-  t.undo.push({ button: t.button, oneBig: t.oneBig, straddle: !!t.straddle, acts: { ...t.acts }, rows });
+  // 記録を作る（まったく同じ記録があれば足さない）
+  const recs = [];
+  for (const r of recDefs) {
+    const who = whoOf(t.seats[r.seat]);
+    const target = recTarget(t, who);
+    if (!target) continue;
+    const list = (target[r.kind] ||= []);
+    if (hasSame({ [r.kind]: list }, r.kind, r.item)) continue;
+    const id = uid({ rfi: 'r', coldcall: 'c', threebet: 'b' }[r.kind]);
+    list.push({ id, ...r.item, at: now });
+    recs.push({ who, kind: r.kind, id });
+  }
+  t.undo.push({ button: t.button, oneBig: t.oneBig, straddle: !!t.straddle, acts: { ...t.acts }, rows,
+    amts: { ...(t.amts || {}) }, resp: { ...(t.resp || {}) }, board: [...(t.board || [])], rate: tableRate(t), recs });
   while (t.undo.length > UNDO_MAX) t.undo.shift();
   t.hands += 1;
   t.button = nextActive(t, t.button);
-  t.acts = {};
+  t.acts = {}; t.amts = {}; t.resp = {}; t.board = [];
   t.oneBig = false;
   return { ok: true, walk: res.walk };
 }
@@ -199,7 +312,13 @@ export function undoHand(t) {
   const u = t.undo.pop();
   if (!u) return false;
   for (const r of u.rows) { const st = statsOf(t, r.who); if (st) addStats(st, r.pos, r.d, -1); }
+  // 自動で作った記録を消す（付け替え・削除で見つからなければ何もしない）
+  for (const r of u.recs || []) {
+    const target = recTarget(t, r.who);
+    if (target?.[r.kind]) target[r.kind] = target[r.kind].filter((e) => e.id !== r.id);
+  }
   t.button = u.button; t.oneBig = u.oneBig; t.acts = { ...u.acts };
+  t.amts = { ...(u.amts || {}) }; t.resp = { ...(u.resp || {}) }; t.board = [...(u.board || [])];
   t.hands = Math.max(0, t.hands - 1);
   return true;
 }
@@ -212,7 +331,7 @@ export function sit(t, i, who) {
   t.seats = t.seats.map((s) => (sameWho(s, who) ? null : s));
   if (who.kind === 'anon' && !t.anons[who.aid]) t.anons[who.aid] = { stats: {} };
   t.seats[i] = { ...who };
-  delete t.acts[i];
+  clearSeatInput(t, i);
   if (who.kind === 'player') {
     const p = findPlayer(who.id);
     const day = businessDay();
@@ -262,7 +381,7 @@ export function applyScan(t, seats) {
   });
   if (!meFound && meAt >= 0 && meAt < t.size && !out[meAt]) out[meAt] = { kind: 'me' };
   t.seats = out;
-  t.acts = {};
+  t.acts = {}; t.amts = {}; t.resp = {};
   if (t.button != null && t.button >= t.size) t.button = null;
 }
 
@@ -305,17 +424,19 @@ export function confirmTmp(t, aid, to, { addApp = false } = {}) {
 }
 
 /** 離席（席を空ける） */
-export function leave(t, i) { t.seats[i] = null; delete t.acts[i]; }
+export function leave(t, i) { t.seats[i] = null; clearSeatInput(t, i); }
+/** 席の入力中のアクション・額・3bet への行動を消す */
+function clearSeatInput(t, i) { delete t.acts[i]; if (t.amts) delete t.amts[i]; if (t.resp) delete t.resp[i]; }
 
 /** 一時離席・再着席 */
 export function setAway(t, i, away) {
   if (!t.seats[i]) return;
   if (away) t.seats[i].away = true; else delete t.seats[i].away;
-  delete t.acts[i];
+  clearSeatInput(t, i);
 }
 
 /** ボタンを動かす（空席・一時離席の席ならデッドボタン） */
-export function setButton(t, i) { t.button = i; t.acts = {}; }
+export function setButton(t, i) { t.button = i; t.acts = {}; t.amts = {}; t.resp = {}; }
 
 /**
  * 名前なしの人の計測をプレイヤーに移す（新しく登録・登録済みのプレイヤーに付け替え）。
@@ -329,7 +450,12 @@ export function anonToPlayer(t, aid, playerId) {
   for (const [pos, d] of Object.entries(a.stats)) addStats(p.stats, pos, d, 1);
   // 計測卓から入れた HH も移す（まったく同じ HH があれば足さない）
   for (const h of a.hh || []) if (!hasSame(p, 'hh', h)) p.hh.push(h);
-  for (const u of t.undo) for (const r of u.rows) if (r.who?.kind === 'anon' && r.who.aid === aid) r.who = { kind: 'player', id: playerId };
+  // 計測卓で自動で作った記録（RFI・cc・3bet）も移す
+  for (const k of ['rfi', 'coldcall', 'threebet']) for (const e of a[k] || []) if (!hasSame(p, k, e)) (p[k] ||= []).push(e);
+  for (const u of t.undo) {
+    for (const r of u.rows) if (r.who?.kind === 'anon' && r.who.aid === aid) r.who = { kind: 'player', id: playerId };
+    for (const r of u.recs || []) if (r.who?.kind === 'anon' && r.who.aid === aid) r.who = { kind: 'player', id: playerId };
+  }
   const i = t.seats.findIndex((s) => s?.kind === 'anon' && s.aid === aid);
   const away = i >= 0 && t.seats[i].away;
   t.seats = t.seats.map((s) => (s?.kind === 'player' && s.id === playerId ? null : s));
@@ -354,7 +480,7 @@ export function resize(t, size, at) {
     if (btnSeat != null && btnSeat > at) t.button = btnSeat + 1;
   }
   t.size = size;
-  t.acts = {}; t.undo = [];
+  t.acts = {}; t.amts = {}; t.resp = {}; t.undo = [];
 }
 
 // ---------- 数字の集計 ----------
@@ -371,12 +497,12 @@ const pct = (a, b) => (b ? Math.round((a / b) * 100) : null);
 /** VPIP・PFR・3bet の割合（%、整数）とハンド数。分母が 0 なら null */
 export function statRates(stats, pos = null) {
   const s = sumStats(stats, pos);
-  return { hands: s.h, vpip: pct(s.v, s.h), pfr: pct(s.p, s.h), tb: pct(s.t, s.to), ...s };
+  return { hands: s.h, vpip: pct(s.v, s.h), pfr: pct(s.p, s.h), tb: pct(s.t, s.to), ft3: pct(s.ff, s.fo), ...s };
 }
-/** 「28 / 21 / 9」の形（分母が 0 の項目は -） */
+/** 「28 / 21 / 9 / 50」の形（VPIP / PFR / 3bet / Ft3。分母が 0 の項目は -） */
 export function statText(r) {
   const f = (x) => (x == null ? '-' : String(x));
-  return `${f(r.vpip)} / ${f(r.pfr)} / ${f(r.tb)}`;
+  return `${f(r.vpip)} / ${f(r.pfr)} / ${f(r.tb)} / ${f(r.ft3)}`;
 }
 
 // ---------- HH の入力（計測卓から） ----------
@@ -413,18 +539,31 @@ export function handParts(u, situation) {
   return res && res.callers.length ? res : null;
 }
 
-/** 「28 / 21 / 9（64ハンド）」の形 */
+/**
+ * 1つ前のハンドで入れた額から、HH 入力の「オープン額」（1人あたりのプリフロップの額）を決める（v45〜）
+ *  SRP・iso＝オープンの額、3BP＝3bet の額、4BP+＝cold 4bet の額。L・額を入れていない・合わないときは ''
+ */
+export function prevOpenAmount(u, situation) {
+  if (!u || !Array.isArray(u.rows) || !u.amts) return '';
+  const k = { SRP: 0, iso: 0, '3BP': 1, '4BP+': 2 }[situation];
+  if (k == null) return '';
+  const r = u.rows.filter((x) => x.act === 'r')[k];
+  const a = r ? Number(u.amts[r.seat]) : NaN;
+  return a > 0 ? String(a) : '';
+}
+
+/** 「28 / 21 / 9 / 50（64ハンド）」の形 */
 export const statLineText = (r) => `${statText(r)}（${r.hands}ハンド）`;
 /** 計測があるか（1ハンド以上） */
 export const hasStats = (stats) => sumStats(stats).h > 0;
 
-/** 計測の表：全体と、数えたことのあるポジションの VPIP / PFR / 3bet / ハンド（詳細・システムの自分） */
+/** 計測の表：全体と、数えたことのあるポジションの VPIP / PFR / 3bet / Ft3 / ハンド（詳細・システムの自分） */
 export function statsTableHTML(stats) {
   const f = (x) => (x == null ? '-' : x);
-  const row = (label, r, cls = '') => `<tr class="${cls}"><th>${esc(label)}</th><td>${f(r.vpip)}</td><td>${f(r.pfr)}</td><td>${f(r.tb)}</td><td>${r.hands}</td></tr>`;
+  const row = (label, r, cls = '') => `<tr class="${cls}"><th>${esc(label)}</th><td>${f(r.vpip)}</td><td>${f(r.pfr)}</td><td>${f(r.tb)}</td><td>${f(r.ft3)}</td><td>${r.hands}</td></tr>`;
   const rows = STAT_POS.map((pos) => ({ pos, r: statRates(stats, pos) })).filter(({ r }) => r.hands > 0);
   return `<table class="st-tbl">
-    <thead><tr><th></th><th>VPIP</th><th>PFR</th><th>3bet</th><th>ハンド</th></tr></thead>
+    <thead><tr><th></th><th>VPIP</th><th>PFR</th><th>3bet</th><th>Ft3</th><th>ハンド</th></tr></thead>
     <tbody>${row('全体', statRates(stats), 'st-all')}${rows.map(({ pos, r }) => row(pos, r)).join('')}</tbody>
   </table>`;
 }

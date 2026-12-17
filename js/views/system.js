@@ -100,7 +100,7 @@ function openMe(refreshParent) {
     <h2 class="sys-sub">アプリ上の名前</h2>
     <div class="sys-app-names">${appNamesHTML(state.me.appNames)}</div>
     <p class="hint sys-note">waitinglist などでの自分の名前です。スクショの読み取りで、自分の席を見つけるのに使います。</p>
-    <h2 class="sys-sub">VPIP / PFR / 3bet</h2>
+    <h2 class="sys-sub">VPIP / PFR / 3bet / Ft3</h2>
     ${statRates(state.me.stats).hands ? statsTableHTML(state.me.stats) : '<div class="dt-none">まだ計測していません（計測卓で自分の席に座ると数えます）</div>'}
     <p class="hint sys-note">数字は %（四捨五入）です。3bet は、3bet できた回数のうち 3bet した割合です。</p>`,
   async (b, draw) => {

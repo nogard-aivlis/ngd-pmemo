@@ -11,7 +11,7 @@ import { orderInfo, seatList, preflopPot, runHand, actionString } from '../hhEng
 import { RANKS, SUITS, cardHTML, sortBoard, sortCards } from '../cards.js';
 import { numpadHTML, numpadPress } from '../numpad.js';
 import { infoButtonHTML } from './info.js';
-import { ensureTable, layout, whoOf, lastHand, handParts, hhPos, postflopRank, myLabel } from '../track.js';
+import { ensureTable, layout, whoOf, lastHand, handParts, prevOpenAmount, hhPos, postflopRank, myLabel } from '../track.js';
 
 const sameRate = (a, b) => a && b && +a.sb === +b.sb && +a.bb === +b.bb && +a.ante === +b.ante;
 const defaultRate = () => {
@@ -67,6 +67,24 @@ export function openHHAuto({ playerId, table = false } = {}) {
     tab: null,                  // 最後の画面で開いている参加者
   } : null;
   const tkFree = () => tk.free || !tk.prev; // 1つ前のハンドがなければ任意入力と同じ
+  // 1つ前のハンドで卓に入れたレート・ボード・額を引き継ぐ（v45〜）。自分で直した値は上書きしない
+  const carry = { board: null, open: '' }; // 引き継いで入れた値（これと同じなら、まだ直していない）
+  const sameBoard = (a, b) => a.length === b.length && a.every((c, i) => c === b[i]);
+  const prevBoard = () => { const b = (tk.prev?.board || []).slice(0, 5); return [...b, ...Array(5 - b.length).fill(null)]; };
+  const carryBoard = () => {
+    if (carry.board && !sameBoard(d.board, carry.board)) return; // 自分で直した
+    const next = tkFree() ? [null, null, null, null, null] : prevBoard();
+    d.board = [...next]; carry.board = [...next];
+  };
+  const carryOpen = () => {
+    if (d.open !== carry.open) return; // 自分で直した
+    d.open = tkFree() ? '' : prevOpenAmount(tk.prev, d.situation); carry.open = d.open;
+  };
+  if (table && tk.prev) {
+    const r = tk.prev.rate;
+    if (r && r.bb != null) d.rate = { sb: r.sb, bb: r.bb, ante: r.ante };
+    carryBoard();
+  }
   // 名前なしは、スクショから読んだ名前があれば「名前なし（Hiiro）」
   const anonName = (w) => state.table?.anons?.[w?.aid]?.name;
   const whoName = (w) => (w?.kind === 'player' ? findPlayer(w.id)?.name || '（削除したプレイヤー）' : w?.kind === 'me' ? myLabel() : anonName(w) ? `名前なし（${anonName(w)}）` : '名前なし');
@@ -686,12 +704,13 @@ export function openHHAuto({ playerId, table = false } = {}) {
           case 'sit':
             d.situation = v;
             if (table) {
+              carryOpen();
               // L・iso・SRP は1つ前のハンドから選んで、レートとオープン額へ（戻ると選ぶ画面で直せる）
               if (autoPick()) { stack.push('orig', 'callers', 'rate'); draw(); return; }
               if (!tkFree() && AUTO_SITS.has(v)) toast('1つ前のハンドと合わないため、オリジナルとコーラーを選んでください');
             }
             goNext(); return;
-          case 'tk-free': tk.free = !tk.free; tk.orig = null; tk.callers = []; tk.btn = null; break;
+          case 'tk-free': tk.free = !tk.free; tk.orig = null; tk.callers = []; tk.btn = null; carryBoard(); carryOpen(); break;
           case 'tk-orig':
             tk.orig = v; tk.callers = tk.callers.filter((x) => x !== v); tk.auto = false;
             goNext(); return;

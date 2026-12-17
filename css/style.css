@@ -931,3 +931,37 @@ label.sys-row:active { background: var(--surface2); }
 .dt-peek .dt-add, .dt-peek .dt-hh-btns, .dt-peek .dt-range { display: none !important; }
 .dt-peek .dt-row { pointer-events: none; }
 .dt-peek .dt-hint { display: none; }
+
+/* ---- 計測の数字に Ft3 を追加（v45） ---- */
+.tk-st { grid-template-columns: repeat(5, 1fr); }
+.st-tbl th, .st-tbl td { padding: 6px 6px; }
+
+/* ---- 計測卓：追加入力（額・3bet への行動）、レート、ボード（v45） ---- */
+.tk-center { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 8px; z-index: 1; }
+.tk-rate { background: #0d1f17cc; border: 1.5px solid #6b8f7a; color: var(--text); border-radius: 14px; padding: 3px 12px; font-size: 13px; font-weight: 700; }
+.tk-board { display: flex; gap: 4px; background: none; border: 0; padding: 4px; }
+.tk-board .pc { min-width: 28px; height: 38px; padding: 0 2px; font-size: 14px; border-radius: 5px; flex-direction: column; gap: 0; }
+.tk-board .pc-empty { border: 1.5px dashed #6b8f7a; }
+.tk-rate:active, .tk-board:active { transform: scale(.96); }
+.tk-pill { position: absolute; z-index: 3; white-space: nowrap; font-size: 11px; font-weight: 800; line-height: 18px; padding: 0 7px; border-radius: 9px; background: #111; color: #ffd54f; border: 1.5px solid #ffd54f; }
+.tk-pill.is-done { background: #ffd54f; color: #111; }
+.tk-pill.is-on { box-shadow: 0 0 0 2px #fff; }
+.tk-pad { position: absolute; z-index: 10; width: 196px; background: #243040; border: 1px solid #3d4b5e; border-radius: 12px; padding: 4px 8px 8px; box-shadow: 0 6px 20px #0008; touch-action: none; }
+.tk-pad-head { display: flex; align-items: center; gap: 6px; color: #aab4c2; font-size: 12px; height: 26px; cursor: move; }
+.tk-pad-grip { letter-spacing: 1px; font-weight: 900; padding: 0 2px; }
+.tk-pad-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-pad-x { display: grid; place-items: center; width: 26px; height: 26px; background: none; border: 0; color: #aab4c2; }
+.tk-pad-x svg { width: 16px; height: 16px; }
+.tk-pad-label { font-size: 11px; color: #aab4c2; margin-top: 2px; }
+.tk-pad-disp { display: flex; justify-content: space-between; align-items: baseline; background: #141a22; border-radius: 7px; padding: 3px 8px; margin: 2px 0 6px; }
+.tk-pad-disp small { color: #8fa0b4; font-size: 12px; }
+.tk-pad-disp b { font-size: 22px; color: #fff; font-variant-numeric: tabular-nums; }
+.tk-pad-resp { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 2px 0 6px; }
+.tk-pad-resp button { height: 30px; border-radius: 6px; border: 1.5px solid #ffd54f; background: transparent; color: #ffd54f; font-weight: 800; font-size: 12px; }
+.tk-pad-resp button.on { background: #ffd54f; color: #111; }
+.tk-pad-keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.tk-pad-keys button { height: 40px; border-radius: 7px; background: #3a4759; color: #fff; font-size: 18px; font-weight: 700; border: 0; }
+.tk-pad-keys button:active, .tk-pad-resp button:active { filter: brightness(1.3); }
+.tk-pad-ok { margin-top: 6px; width: 100%; height: 34px; border-radius: 7px; border: 0; background: var(--accent, #4db6ac); color: #0d1f1d; font-weight: 800; }
+/* インフォメーションの札の見本 */
+.info-k-pill { display: inline-block; white-space: nowrap; font-size: 11px; font-weight: 800; line-height: 16px; padding: 0 7px; border-radius: 9px; background: #111; color: #ffd54f; border: 1.5px solid #ffd54f; }

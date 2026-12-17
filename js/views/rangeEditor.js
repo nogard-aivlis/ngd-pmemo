@@ -140,7 +140,7 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
     if (isAll() || (sc.id !== 'rfi' && sc.id !== 'vsrfi')) return '';
     const r = statRates(p.stats, ps);
     if (!r.hands) return '';
-    return `<div class="rg-stat"><span class="rg-st-k">VPIP / PFR / 3bet</span><span class="rg-st-i"><em>${esc(ps)}</em><b>${statText(r)}</b><small>（${r.hands}ハンド）</small></span></div>`;
+    return `<div class="rg-stat"><span class="rg-st-k">VPIP / PFR / 3bet / Ft3</span><span class="rg-st-i"><em>${esc(ps)}</em><b>${statText(r)}</b><small>（${r.hands}ハンド）</small></span></div>`;
   };
 
   // 斜め：表を傾けると上に余白ができるので、その分を詰める（画面の幅が変わったときも）

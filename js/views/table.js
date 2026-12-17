@@ -1,10 +1,12 @@
 // 計測卓の画面：卓のまわりに席を並べ、タップでプリフロップの最初のアクションを入れて「次へ」で数える
 // 計算と卓の操作は js/track.js
 import { state, commit, findPlayer, isSeated, affName } from '../store.js';
-import { esc } from '../format.js';
+import { esc, fmtRatio, rateLabel, compareRate } from '../format.js';
+import { cardHTML } from '../cards.js';
 import { icon } from '../icons.js';
-import { openSheet, toast, confirmDialog } from '../ui.js';
-import { ensureTable, layout, actOf, cycleAct, nextHand, undoHand, seatName, UNDO_MAX, sit, sitAnon, leave, setAway, setButton, anonToPlayer, resize, statRates, myLabel, isTmp, tmpCount, applyScan } from '../track.js';
+import { openSheet, toast, confirmDialog, pushLayer, dropLayer } from '../ui.js';
+import { ensureTable, layout, actOf, cycleAct, nextHand, undoHand, seatName, UNDO_MAX, sit, sitAnon, leave, setAway, setButton, anonToPlayer, resize, statRates, myLabel, isTmp, tmpCount, applyScan, raiseFlow, tableRate, setTableRate } from '../track.js';
+import { openCardPicker } from './cardPicker.js';
 import { infoButtonHTML } from './info.js';
 import { openEditor } from './editor.js';
 import { openHHAuto } from './hhAuto.js';
@@ -59,6 +61,34 @@ function seatHTML(t, i, L) {
   </button>`;
 }
 
+// ---------- 追加入力（raise した人の額・3bet を受けた後のアクション） ----------
+/**
+ * 札を出す席：オープン・3bet・cold 4bet した人（額）。オープンした人は 3bet（cold 4bet）されたらその後のアクションも
+ * [{ seat, role:'オープン額'|'3bet 額'|'4bet 額', resp:'3'|'c4'|null, vs:相手の席 }]
+ */
+function pillNeeds(t, L) {
+  if (!L.ok) return [];
+  const f = raiseFlow(t, L);
+  const out = [];
+  const add = (i, role, resp = null, vs = null) => { if (i != null && t.seats[i]) out.push({ seat: i, role, resp, vs }); };
+  add(f.open, 'オープン額', f.four != null ? 'c4' : f.three != null ? '3' : null, f.four ?? f.three);
+  add(f.three, '3bet 額');
+  add(f.four, '4bet 額');
+  return out;
+}
+const respLabel = (need) => (need.resp === 'c4' ? 'cold 4bet' : '3bet');
+const respText = (need, a) => ({ f: 'fold', c: 'call', r: need.resp === 'c4' ? '5bet' : '4bet' }[a]);
+const bbText = (amt, rate) => (amt && rate?.bb ? `${fmtRatio(amt / rate.bb)}bb` : '');
+function pillHTML(t, need, rate, on) {
+  const amt = Number(t.amts[need.seat]) || 0;
+  const resp = t.resp[need.seat];
+  const a = amt ? bbText(amt, rate) || amt.toLocaleString() : '額 ?';
+  const b = need.resp ? (resp ? `${respLabel(need)}→${respText(need, resp)}` : `${respLabel(need)}に ?`) : '';
+  const done = amt && (!need.resp || resp);
+  return `<button class="tk-pill ${done ? 'is-done' : ''} ${on ? 'is-on' : ''}" data-pill="${need.seat}">${esc(a)}${b ? `・${esc(b)}` : ''}</button>`;
+}
+const PAD_KEYS = ['7', '8', '9', '4', '5', '6', '1', '2', '3', '00', '0', 'del'];
+
 // 開いている計測卓を閉じる関数（2画面表示で、左の一覧からプレイヤーを開いたときに閉じる）
 let closeCurrent = null;
 let scanCurrent = null; // 開いている卓で画像を読み取る関数
@@ -99,13 +129,13 @@ function pickSheet({ title, sub = '', head = '', hint = '', rows, onPick }) {
   });
 }
 
-/** 長押しの詳細：VPIP・PFR・3bet・ハンド数 */
+/** 長押しの詳細：VPIP・PFR・3bet・Ft3・ハンド数 */
 const statsHead = (stats) => {
   const r = statRates(stats);
   const f = (x) => (x == null ? '-' : x);
   return `<div class="tk-st">
     <div><b>${f(r.vpip)}</b><small>VPIP</small></div><div><b>${f(r.pfr)}</b><small>PFR</small></div>
-    <div><b>${f(r.tb)}</b><small>3bet</small></div><div><b>${r.hands}</b><small>ハンド</small></div></div>`;
+    <div><b>${f(r.tb)}</b><small>3bet</small></div><div><b>${f(r.ft3)}</b><small>Ft3</small></div><div><b>${r.hands}</b><small>ハンド</small></div></div>`;
 };
 const statsOfSeat = (t, s) => (s.kind === 'me' ? state.me.stats : s.kind === 'anon' ? t.anons[s.aid]?.stats : findPlayer(s.id)?.stats) || {};
 const fullName = (s) => {
@@ -125,10 +155,11 @@ const playerRow = (p) => ({ v: `p:${p.id}`, html: `${isSeated(p) ? '<b class="pp
 
 export function openTable({ onToggle, scan: scanBlob = null, openDetail = null } = {}) {
   if (closeCurrent) { if (scanBlob) scanCurrent?.(scanBlob); return; }
+  let padLayer = null; // 小さな数字入力の「戻る」用のレイヤー（卓を閉じるときに外す）
   openSheet({
     kind: 'page',
     cls: 'tk-overlay', // 2画面表示では右側だけに出す（左は1画面のときと同じ動き）
-    onClose: () => { closeCurrent = null; scanCurrent = null; onToggle?.(); },
+    onClose: () => { closeCurrent = null; scanCurrent = null; if (padLayer) { dropLayer(padLayer); padLayer = null; } onToggle?.(); },
     render(el, close) {
       closeCurrent = close;
       setTimeout(() => onToggle?.(), 0);
@@ -139,9 +170,39 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
         const r = el.querySelector(`.tk-seat[data-seat="${bottomSeat}"]`)?.getBoundingClientRect();
         toast(msg, { at: r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null });
       };
+      // 小さな数字入力：開いている席・ずらした位置・入力中の文字
+      let padSeat = null, padPos = null;
+      const closePad = () => {
+        padSeat = null; padPos = null;
+        if (padLayer) { dropLayer(padLayer); padLayer = null; }
+      };
+      const openPad = (i) => {
+        if (padSeat === i) return;
+        padSeat = i; padPos = null;
+        if (!padLayer) padLayer = pushLayer(() => { padLayer = null; padSeat = null; padPos = null; draw(); });
+        draw();
+      };
+      const padHTML = (t, L, need, rate) => {
+        const i = need.seat;
+        const amt = Number(t.amts[i]) || 0;
+        const resp = t.resp[i];
+        return `<div class="tk-pad" data-pad="${i}">
+          <div class="tk-pad-head"><span class="tk-pad-grip" aria-label="動かす">⋮⋮</span><span class="tk-pad-title">${i + 1}番 ${esc(shortName(t.seats[i]))}（${esc(L.labels[i] || '')}）</span><button class="tk-pad-x" data-pad-act="close" aria-label="閉じる">${icon.close}</button></div>
+          <div class="tk-pad-label">${need.role}</div>
+          <div class="tk-pad-disp"><small>${esc(bbText(amt, rate))}</small><b>${amt ? amt.toLocaleString() : '0'}</b></div>
+          ${need.resp ? `<div class="tk-pad-label">${respLabel(need)}（${need.vs + 1}番）に</div>
+          <div class="tk-pad-resp">${['f', 'c', 'r'].map((a) => `<button class="${resp === a ? 'on' : ''}" data-resp="${a}">${respText(need, a)}</button>`).join('')}</div>` : ''}
+          <div class="tk-pad-keys">${PAD_KEYS.map((k) => `<button data-key="${k}" ${k === 'del' ? 'aria-label="1文字消す"' : ''}>${k === 'del' ? '⌫' : k}</button>`).join('')}</div>
+          <button class="tk-pad-ok" data-pad-act="close">OK</button>
+        </div>`;
+      };
       const draw = () => {
         const t = ensureTable();
         const L = layout(t);
+        const rate = tableRate(t);
+        const needs = pillNeeds(t, L);
+        if (padSeat != null && !needs.some((n) => n.seat === padSeat)) closePad();
+        const padNeed = needs.find((n) => n.seat === padSeat);
         el.innerHTML = `
           <header class="page-bar">
             <button class="ic" data-act="close" aria-label="閉じる">${icon.close}</button>
@@ -150,7 +211,11 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
             ${infoButtonHTML('only-narrow', 'table')}
           </header>
           <div class="tk-stage" id="tk-stage">
-            <div class="tk-felt"><span>NGD<br>P-Memo</span></div>
+            <div class="tk-felt"></div>
+            <div class="tk-center">
+              <button class="tk-rate" data-act="rate" aria-label="レートを切り替える">${rate ? esc(rateLabel(rate)) : 'レート'} ▾</button>
+              <button class="tk-board" data-act="board" aria-label="ボードを入力">${[0, 1, 2, 3, 4].map((k) => cardHTML(t.board[k])).join('')}</button>
+            </div>
             <div class="tk-hands">今日 ${t.hands}ハンド</div>
             <button class="tk-hh" data-act="hh" aria-label="HHを入力"><span class="hh-btn"><span>HH</span></span>入力</button>
             <button class="tk-cam" data-act="cam" aria-label="スクショから名前を読み取る">${icon.camera}</button>
@@ -159,6 +224,8 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
             ${t.seats.map((_, i) => seatHTML(t, i, L)).join('')}
             ${t.button != null ? '<i class="tk-dbtn" aria-label="ボタン">D</i>' : ''}
             ${L.ok ? Object.entries(COINS).map(([pos, n]) => { const i = L.labels.indexOf(pos); return i >= 0 ? `<span class="tk-coins" data-for="${i}">${'<i></i>'.repeat(n)}</span>` : ''; }).join('') : ''}
+            ${needs.map((n) => pillHTML(t, n, rate, n.seat === padSeat)).join('')}
+            ${padNeed ? padHTML(t, L, padNeed, rate) : ''}
           </div>
           <div class="tk-bottom">
             ${tmpCount(t) ? `<div class="tk-tmpbar"><span>仮の席 <b>${tmpCount(t)}</b></span><button class="btn btn-sm" data-act="tmp-all">候補1人を全部確定</button><button class="btn btn-sm btn-primary" data-act="tmp-one">1つずつ確定</button></div>` : ''}
@@ -225,6 +292,28 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
           const i = Number(n.dataset.for);
           put(n, inward(i, i === t.button ? 24 : 0)); // ヘッズアップでボタンと SB が同じ席なら少しずらす
         });
+        put(stage.querySelector('.tk-center'), { x: cx, y: cy });
+        // 札：横の席は下、上の席は上（下にコインがあるため）、下の席は卓の中央寄りの横に出す
+        const clampX = (x, pw) => Math.min(Math.max(2, x), w - pw - 2);
+        stage.querySelectorAll('.tk-pill').forEach((n) => {
+          const p = at[Number(n.dataset.pill)];
+          if (!p) return;
+          const pw = n.offsetWidth, ph = n.offsetHeight, dy = (p.y - cy) / ry;
+          let x, y;
+          if (dy > 0.55) { y = p.y - ph / 2; x = p.x <= cx ? p.x + SEAT_W / 2 + 4 : p.x - SEAT_W / 2 - 4 - pw; }
+          else if (dy < -0.55) { y = p.y - SEAT_H / 2 - 3 - ph; x = p.x - pw / 2; }
+          else { y = p.y + SEAT_H / 2 + 3; x = p.x - pw / 2; }
+          n.style.left = `${clampX(x, pw)}px`; n.style.top = `${y}px`;
+        });
+        // 小さな数字入力：押した席と反対側（ずらしたらその位置）
+        const pad = stage.querySelector('.tk-pad');
+        if (pad) {
+          const pw = pad.offsetWidth, ph = pad.offsetHeight;
+          const p = at[Number(pad.dataset.pad)] || { x: cx, y: cy };
+          const pos = padPos || { x: p.x < cx ? w - pw - 6 : 6, y: p.y - ph / 2 };
+          pad.style.left = `${Math.min(Math.max(0, pos.x), Math.max(0, w - pw))}px`;
+          pad.style.top = `${Math.min(Math.max(0, pos.y), Math.max(0, h - ph))}px`;
+        }
       };
 
       // 長押し（席のメニュー）とタップ（アクションの切り替え）
@@ -362,7 +451,55 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
         });
       };
 
+      /** 小さな数字入力のボタン */
+      const onPad = (e) => {
+        const t = ensureTable();
+        const i = padSeat;
+        if (i == null) return false;
+        const k = e.target.closest('[data-key]');
+        if (k) {
+          let v = String(Number(t.amts[i]) || '');
+          const key = k.dataset.key;
+          if (key === 'del') v = v.slice(0, -1);
+          else if (v.length < 9 && !(v === '' && key[0] === '0')) v = (v + key).slice(0, 9);
+          if (Number(v) > 0) t.amts[i] = Number(v); else delete t.amts[i];
+          save();
+          return true;
+        }
+        const r = e.target.closest('[data-resp]');
+        if (r) {
+          if (t.resp[i] === r.dataset.resp) delete t.resp[i]; else t.resp[i] = r.dataset.resp;
+          save();
+          return true;
+        }
+        if (e.target.closest('[data-pad-act="close"]')) { closePad(); draw(); return true; }
+        return !!e.target.closest('.tk-pad');
+      };
+      // 小さな数字入力を ⋮⋮（上の帯）でずらす
+      el.addEventListener('pointerdown', (e) => {
+        const head = e.target.closest('.tk-pad-head');
+        if (!head || e.target.closest('button')) return;
+        const pad = head.closest('.tk-pad');
+        const sx = e.clientX, sy = e.clientY, ox = pad.offsetLeft, oy = pad.offsetTop;
+        const stage = el.querySelector('#tk-stage');
+        head.setPointerCapture?.(e.pointerId);
+        const move = (ev) => {
+          const x = Math.min(Math.max(0, ox + ev.clientX - sx), stage.clientWidth - pad.offsetWidth);
+          const y = Math.min(Math.max(0, oy + ev.clientY - sy), stage.clientHeight - pad.offsetHeight);
+          pad.style.left = `${x}px`; pad.style.top = `${y}px`;
+          padPos = { x, y };
+        };
+        const up = () => { head.removeEventListener('pointermove', move); head.removeEventListener('pointerup', up); head.removeEventListener('pointercancel', up); };
+        head.addEventListener('pointermove', move);
+        head.addEventListener('pointerup', up);
+        head.addEventListener('pointercancel', up);
+        e.preventDefault();
+      });
+
       el.addEventListener('click', (e) => {
+        if (onPad(e)) return;
+        const pill = e.target.closest('[data-pill]');
+        if (pill) { const i = Number(pill.dataset.pill); if (padSeat === i) { closePad(); draw(); } else openPad(i); return; }
         const seat = e.target.closest('.tk-seat');
         if (seat) {
           if (longPressed) { longPressed = false; return; }
@@ -383,10 +520,29 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
           case 'next': {
             const r = nextHand(t);
             if (r.error) { say(r.error); break; }
+            closePad();
             save();
             break;
           }
-          case 'undo': if (undoHand(t)) save(); break;
+          case 'undo': if (undoHand(t)) { closePad(); save(); } break;
+          case 'rate': {
+            // 卓のレート：リストから切り替え（小さい順）
+            const cur = tableRate(t);
+            const same = (r) => cur && +r.sb === +cur.sb && +r.bb === +cur.bb && +r.ante === +cur.ante;
+            pickSheet({
+              title: 'レート', sub: '計測卓',
+              hint: '記録と HH 入力に使います。ほかの入力の「次からのレート」も同じになります',
+              rows: [...state.rates].sort(compareRate).map((r) => ({ v: r.id, html: `${same(r) ? '<b class="pp-star">●</b>' : ''}${esc(rateLabel(r, true))}` })),
+              onPick: (id) => { const r = state.rates.find((x) => x.id === id); if (r) { setTableRate(ensureTable(), r); save(); } },
+            });
+            break;
+          }
+          case 'board':
+            openCardPicker({
+              title: 'ボード', min: 0, max: 5, selected: t.board,
+              onDone: (cards) => { const tt = ensureTable(); tt.board = [...cards]; save(); },
+            });
+            break;
           case 'size': changeSize(Number(b.dataset.v)); break;
           case 'hh':
             // 1つ前のハンドの HH を入力（オリジナル・コーラーを卓の人から選ぶ）
@@ -407,8 +563,8 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
         if (!b) return;
         const t = ensureTable();
         // 強制ベットの席が変わるので、入力中のアクションはやり直し
-        if (b.dataset.act === 'straddle') { t.straddle = b.checked; t.acts = {}; save(); }
-        if (b.dataset.act === 'onebig') { t.oneBig = b.checked; t.acts = {}; save(); }
+        if (b.dataset.act === 'straddle') { t.straddle = b.checked; t.acts = {}; t.amts = {}; t.resp = {}; save(); }
+        if (b.dataset.act === 'onebig') { t.oneBig = b.checked; t.acts = {}; t.amts = {}; t.resp = {}; save(); }
       });
       // スクショを読み取り、「卓に反映」で全員を仮で座らせる
       const applyResult = async (seats) => {
