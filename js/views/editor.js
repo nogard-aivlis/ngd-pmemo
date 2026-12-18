@@ -1,5 +1,5 @@
 // 新規プレイヤー追加画面／編集画面（共通）
-import { state, uid, commit, findPlayer, sameText } from '../store.js';
+import { state, uid, commit, findPlayer, sameText, isRegName } from '../store.js';
 import { esc } from '../format.js';
 import { icon } from '../icons.js';
 import { openSheet, confirmDialog, toast } from '../ui.js';
@@ -36,7 +36,8 @@ export function openEditor({ playerId = null, presetAffId = null, presetName = '
   const canSave = () => draft.name.trim() !== '' && draft.affiliationIds.length > 0;
 
   const createIn = (list, pending, prefix) => (name) => {
-    const hit = list().find((x) => x.name === name);
+    // 所属の REG は reg・ＲＥＧ と書いても今の REG を使う（v51）
+    const hit = list().find((x) => x.name === name) || (prefix === 'a' ? list().find((x) => isRegName(x.name) && isRegName(name)) : null);
     if (hit) return hit;
     const it = { id: uid(prefix), name };
     pending.push(it);

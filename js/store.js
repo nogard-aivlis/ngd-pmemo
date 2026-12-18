@@ -59,7 +59,7 @@ export const PF_LABEL = { o: 'オリジナル', c: 'コーラー' };
                // h：数えたハンド数（BB・ストラドルのウォークは数えない）、v：VPIP、p：PFR、to：3bet の機会、t：3bet
      createdAt, updatedAt
    }],
-   affiliations: [{ id, name }],   // 配列順 = 表示順
+   affiliations: [{ id, name }],   // 配列順 = 表示順。「REG」はいつもある（削除・名前の変更不可。v51〜。ensureReg）
    tags:         [{ id, name }],   // 配列順 = 表示順
    rates:        [{ id, sb, bb, ante }],
    defaultRateId,
@@ -74,11 +74,26 @@ export const PF_LABEL = { o: 'オリジナル', c: 'コーラー' };
  レートは入力時の値をコピーして持つので、後でレートを削除しても数値は崩れない
 */
 
+// 所属の「REG」（初めからある所属。削除・名前の変更はできない。ユーザー指定。v51〜）
+export const REG_NAME = 'REG';
+const REG_ID = 'a_reg';
+/** REG と同じ名前か（照合の形で比べる。reg・ＲＥＧ なども REG とみなす） */
+export const isRegName = (name) => normName(name) === 'reg';
+/** 所属の一覧に REG がなければ最後に足す（すでにあればそれを使う） */
+function ensureReg(s) {
+  if (!Array.isArray(s.affiliations)) s.affiliations = [];
+  if (s.affiliations.some((a) => isRegName(a?.name))) return;
+  const id = s.affiliations.some((a) => a?.id === REG_ID) ? uid('a') : REG_ID;
+  s.affiliations.push({ id, name: REG_NAME });
+}
+/** その所属が REG か */
+export const isRegAff = (a) => !!a && isRegName(a.name);
+
 export function defaultState() {
   return {
     version: 1,
     players: [],
-    affiliations: [],
+    affiliations: [{ id: REG_ID, name: REG_NAME }],
     tags: [],
     rates: [{ id: 'r_default', sb: 100, bb: 200, ante: 0 }],
     defaultRateId: 'r_default',
@@ -191,6 +206,7 @@ export function migrate(raw) {
   if (s.table && typeof s.table !== 'object') s.table = null;
   if (!s.rates?.length) { s.rates = d.rates; s.defaultRateId = d.defaultRateId; }
   if (!s.rates.some((r) => r.id === s.defaultRateId)) s.defaultRateId = s.rates[0].id;
+  ensureReg(s); // v51：所属の REG（古いデータ・バックアップにもなければ足す）
   return s;
 }
 

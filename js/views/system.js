@@ -1,5 +1,5 @@
 // システム画面
-import { state, commit, businessDay } from '../store.js';
+import { state, commit, businessDay, isRegAff, isRegName } from '../store.js';
 import { esc, rateLabel, compareRate } from '../format.js';
 import { icon } from '../icons.js';
 import { openSheet, confirmDialog, promptDialog, toast } from '../ui.js';
@@ -142,7 +142,9 @@ function openNameList(type, refreshParent) {
             <button class="sys-name" data-act="rename" data-id="${it.id}"><span>${esc(it.name)}</span><em>${usage(it.id)}人</em></button>
             <button class="ic ic-sm" data-act="up" data-id="${it.id}" ${i === 0 ? 'disabled' : ''} aria-label="上へ">${up}</button>
             <button class="ic ic-sm" data-act="down" data-id="${it.id}" ${i === items.length - 1 ? 'disabled' : ''} aria-label="下へ">${down}</button>
-            <button class="ic ic-sm" data-act="del" data-id="${it.id}" aria-label="削除">${icon.trash}</button>
+            ${!isTag && isRegAff(it)
+              ? '<i class="ic ic-sm" aria-hidden="true"></i>' /* REG は削除できないのでゴミ箱を出さない（矢印の位置はそろえる） */
+              : `<button class="ic ic-sm" data-act="del" data-id="${it.id}" aria-label="削除">${icon.trash}</button>`}
           </div>`).join('') : `<div class="dt-none">${label}はまだありません（プレイヤーの追加・編集画面で作れます）</div>`}
       </div>`;
   }, async (b, draw) => {
@@ -152,16 +154,18 @@ function openNameList(type, refreshParent) {
     const it = arr[i];
     switch (b.dataset.act) {
       case 'rename': {
+        if (!isTag && isRegAff(it)) { toast(`${it.name} は名前を変えられません`); return; }
         const name = await promptDialog({ title: `${label}名の変更`, value: it.name, okText: '変更' });
         if (name == null || name === it.name) return;
         if (!name) { toast('名前を入力してください'); return; }
-        if (arr.some((x) => x.name === name)) { toast(`同じ名前の${label}があります`); return; }
+        if (arr.some((x) => x.name === name) || (!isTag && isRegName(name))) { toast(`同じ名前の${label}があります`); return; }
         it.name = name;
         break;
       }
       case 'up': if (i > 0) [arr[i - 1], arr[i]] = [arr[i], arr[i - 1]]; break;
       case 'down': if (i < arr.length - 1) [arr[i + 1], arr[i]] = [arr[i], arr[i + 1]]; break;
       case 'del': {
+        if (!isTag && isRegAff(it)) { toast(`${it.name} は削除できません`); return; }
         const n = usage(it.id);
         if (!isTag) {
           // 所属は0個にできないので、その所属しか持たない人がいたら削除しない
