@@ -982,3 +982,15 @@ label.sys-row:active { background: var(--surface2); }
 
 /* 外見の更新日（詳細の見出しの右。v47〜） */
 .dt-sec-head h2 .dt-app-at { font-size: 11px; font-weight: 400; color: #aab4c3; letter-spacing: 0; }
+
+/* 計測卓：HH を入力するハンドのリスト（v47〜） */
+.hl-list { display: grid; gap: 6px; margin-bottom: 12px; max-height: 64vh; overflow: auto; }
+.hl-row { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; column-gap: 8px; width: 100%; padding: 7px 10px; border: 1px solid #3a4352; border-radius: 8px; background: #1b212a; color: #e8edf3; text-align: left; font: inherit; }
+.hl-row.is-cur { background: #203a36; border-color: #3f7d72; }
+.hl-row:disabled { opacity: .45; }
+.hl-no { grid-row: span 2; font-size: 1.1rem; text-align: center; color: #aab4c3; }
+.hl-row.is-cur .hl-no { color: #7fe0cf; }
+.hl-l1 { display: flex; gap: 10px; min-width: 0; font-size: .95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hl-l1 span { overflow: hidden; text-overflow: ellipsis; }
+.hl-l2 { display: block; min-width: 0; color: #aab4c3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hl-free { width: 100%; padding: 10px; border: 1px dashed #5a6678; border-radius: 8px; background: none; color: #7fe0cf; font: inherit; font-size: .92rem; }

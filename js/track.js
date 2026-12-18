@@ -30,7 +30,7 @@ const BACK_POS = ['CO', 'HJ', 'LJ', 'MP'];
                   { text（読んだ名前）, unread（読めなかった）, cands:[候補], similar:[似ている名前の候補] }
                   候補 = { who:{ kind:'player', id } | { kind:'me' }, why:'name'|'app'|'similar'|'seat', by? }
    undo:     [{ button, oneBig, straddle, acts, rows:[{ seat, who, pos, act, d }], amts, resp, board, rate, recs }]（新しいものが最後。5回まで）
-             rows はプリフロップのアクション順。HH の入力（1つ前のハンド）にも使う（seat・act・straddle は v43〜）
+             rows はプリフロップのアクション順。HH の入力（v47〜 リストから選んだハンド）にも使う（seat・act・straddle は v43〜）
              amts・resp・board・rate・recs は v45〜。recs＝「次へ」で自動で作った記録 [{ who, kind, id }]（「戻る」で消す）
    hands:    今日数えたハンド数
  }
@@ -548,6 +548,55 @@ export function handParts(u, situation) {
     if (limpers.length) res = { orig: limpers[0], callers: rows.filter((r) => r !== limpers[0] && (r.act === 'c' || r.act === 'x')) };
   }
   return res && res.callers.length ? res : null;
+}
+
+/**
+ * 入力中のハンド（「次へ」を押す前の卓）を、「次へ」で残す記録と同じ形にする（HH 入力のリストの「今」。v47〜）
+ * アクションを1つも入れていない・ボタンがない・参加者が2人未満なら null
+ */
+export function currentHand(t) {
+  if (!Object.keys(t.acts || {}).length) return null;
+  const L = layout(t);
+  if (!L.ok) return null;
+  const rows = computeHand(t, L).rows.filter((r) => r.who).map((r) => ({ seat: r.seat, who: r.who, pos: r.pos, act: r.act, d: r.d }));
+  return { button: t.button, oneBig: t.oneBig, straddle: !!t.straddle, acts: { ...t.acts }, rows,
+    amts: { ...(t.amts || {}) }, resp: { ...(t.resp || {}) }, board: [...(t.board || [])], rate: tableRate(t), cur: true };
+}
+
+/**
+ * ハンドの記録から、HH のシチュエーション・オリジナル・コーラーを決める（HH 入力のリスト。v47〜）
+ * 戻り値 { situation, orig: row | null, callers: [row] | null（決まらない）, flop: フロップまで行ったか（false はリストで押せない） }
+ *  - raise なし：リンプがあれば L（handParts と同じ）。なければフロップなし（ウォーク）
+ *  - raise 1回：リンプが前にあれば iso、なければ SRP（handParts と同じ）。コーラーがいなければフロップなし
+ *  - raise 2回：オープンした人が 4bet（3bet への行動が raise）なら 4BP+（オリジナル＝オープンした人、コーラーは決めない）。
+ *    それ以外は 3BP（オリジナル＝3bet した人、コーラー＝3bet に call したオープンの人と 3bet の後に call した人）。
+ *    オープンの人の 3bet への行動を入れていない、またはオープンと 3bet の間に call した人がいれば、コーラーは決めない。
+ *    決まってコーラーがいなければフロップなし
+ *  - raise 3回以上：4BP+（オリジナル＝最後に raise した人、コーラーは決めない）
+ */
+export function handSummary(u) {
+  const none = { situation: null, orig: null, callers: null, flop: false };
+  if (!u || !Array.isArray(u.rows) || !u.rows.length || u.rows.some((r) => !r.act || r.seat == null)) return none;
+  const rows = u.rows;
+  const raisers = rows.filter((r) => r.act === 'r');
+  if (raisers.length <= 1) {
+    const k = rows.findIndex((r) => r.act === 'r');
+    const sit = k < 0 ? 'L' : rows.slice(0, k).some((r) => r.act === 'c') ? 'iso' : 'SRP';
+    if (k < 0 && !rows.some((r) => r.act === 'c')) return none; // ウォーク
+    const pr = handParts(u, sit);
+    if (pr) return { situation: sit, orig: pr.orig, callers: pr.callers, flop: true };
+    return { situation: sit, orig: k < 0 ? rows.find((r) => r.act === 'c') : rows[k], callers: [], flop: false };
+  }
+  const open = raisers[0], three = raisers[1];
+  const resp = u.resp?.[open.seat];
+  if (raisers.length >= 3 || resp === 'r') {
+    return { situation: '4BP+', orig: raisers.length >= 3 ? raisers[raisers.length - 1] : open, callers: null, flop: true };
+  }
+  const k1 = rows.indexOf(open), k2 = rows.indexOf(three);
+  const between = rows.slice(k1 + 1, k2).some((r) => r.act === 'c');
+  if (!resp || between) return { situation: '3BP', orig: three, callers: null, flop: true };
+  const callers = [...(resp === 'c' ? [open] : []), ...rows.slice(k2 + 1).filter((r) => r.act === 'c')];
+  return { situation: '3BP', orig: three, callers, flop: callers.length > 0 };
 }
 
 /**

@@ -11,7 +11,7 @@ import { orderInfo, seatList, preflopPot, runHand, actionString } from '../hhEng
 import { RANKS, SUITS, cardHTML, sortBoard, sortCards } from '../cards.js';
 import { numpadHTML, numpadPress } from '../numpad.js';
 import { infoButtonHTML } from './info.js';
-import { ensureTable, layout, whoOf, lastHand, handParts, prevOpenAmount, hhPos, postflopRank, myLabel } from '../track.js';
+import { ensureTable, layout, whoOf, handParts, handSummary, prevOpenAmount, hhPos, postflopRank, myLabel } from '../track.js';
 
 const sameRate = (a, b) => a && b && +a.sb === +b.sb && +a.bb === +b.bb && +a.ante === +b.ante;
 const defaultRate = () => {
@@ -25,15 +25,16 @@ const STREET = ['フロップ', 'ターン', 'リバー'];
 const BOARD_RANGE = [[0, 3], [3, 4], [4, 5]];
 const SYM = { s: '♠\uFE0E', h: '♥\uFE0E', d: '♦\uFE0E', c: '♣\uFE0E' };
 
-// 計測卓から開いたとき、1つ前のハンドからオリジナル・コーラーを自動で決めるシチュエーション
+// 計測卓から開いたとき、選んだハンドのシチュエーションと違うものを選んでも、オリジナル・コーラーを自動で決めるシチュエーション
 const AUTO_SITS = new Set(['L', 'iso', 'SRP']);
 const ACT_NAME = { r: 'raise', c: 'call', x: 'check', f: 'fold' };
 
 /**
  * table=true：計測卓から開く（プレイヤーは決めず、オリジナル1人とコーラー1人以上を卓の人から選ぶ。
  * ポジションとアクション順は卓から決め、保存のときに参加者それぞれの視点の HH にする）
+ * hand：計測卓のリストで選んだハンド（「次へ」で残した記録か、入力中のハンド。v47〜）。null なら任意入力
  */
-export function openHHAuto({ playerId, table = false } = {}) {
+export function openHHAuto({ playerId, table = false, hand = null } = {}) {
   const player = table ? null : findPlayer(playerId);
   if (!table && !player) return;
 
@@ -56,18 +57,17 @@ export function openHHAuto({ playerId, table = false } = {}) {
   };
   // ---------- 計測卓から（table=true） ----------
   const T = table ? ensureTable() : null;
-  const prevHand = () => { const u = T && lastHand(T); return u && u.rows.every((r) => r.seat != null) ? u : null; }; // v42 の記録は席を持たないので使わない
+  const okHand = (u) => (u && Array.isArray(u.rows) && u.rows.every((r) => r.seat != null) ? u : null); // v42 の記録は席を持たないので使わない
   const tk = table ? {
-    free: false,                // 任意入力（2つ以上前のハンド）：卓の人全員から選び、ボタンの席を選ぶ
-    prev: prevHand(),           // 1つ前のハンド
+    prev: okHand(hand),         // リストで選んだハンド（null なら任意入力：卓の人全員から選び、ボタンの席を選ぶ）
     orig: null, callers: [],    // 選んだ人（候補の key）
-    auto: false,                // 1つ前のハンドから自動で選んだ
+    auto: false,                // 選んだハンドから自動で選んだ
     btn: null, straddle: !!T.straddle, oneBig: false, // 任意入力：そのハンドのボタンの席・ストラドル・ワンビッグ
     per: {},                    // 参加者ごとの最後の画面の入力 { key: { cards, action, actionBase, note } }
     tab: null,                  // 最後の画面で開いている参加者
   } : null;
-  const tkFree = () => tk.free || !tk.prev; // 1つ前のハンドがなければ任意入力と同じ
-  // 1つ前のハンドで卓に入れたレート・ボード・額を引き継ぐ（v45〜）。自分で直した値は上書きしない
+  const tkFree = () => !tk.prev; // 任意入力
+  // 選んだハンドで卓に入れたレート・ボード・額を引き継ぐ（v45〜）。自分で直した値は上書きしない
   const carry = { board: null, open: '' }; // 引き継いで入れた値（これと同じなら、まだ直していない）
   const sameBoard = (a, b) => a.length === b.length && a.every((c, i) => c === b[i]);
   const prevBoard = () => { const b = (tk.prev?.board || []).slice(0, 5); return [...b, ...Array(5 - b.length).fill(null)]; };
@@ -88,7 +88,7 @@ export function openHHAuto({ playerId, table = false } = {}) {
   // 名前なしは、スクショから読んだ名前があれば「名前なし（Hiiro）」
   const anonName = (w) => state.table?.anons?.[w?.aid]?.name;
   const whoName = (w) => (w?.kind === 'player' ? findPlayer(w.id)?.name || '（削除したプレイヤー）' : w?.kind === 'me' ? myLabel() : anonName(w) ? `名前なし（${anonName(w)}）` : '名前なし');
-  // 候補（席の番号順）：1つ前のハンドに参加していた人（ポジション・アクション付き）、任意入力なら卓に座っている人全員
+  // 候補（席の番号順）：選んだハンドに参加していた人（ポジション・アクション付き）、任意入力なら卓に座っている人全員
   const candidates = () => (tkFree()
     ? T.seats.map((s, i) => (s ? { key: `s${i}`, seat: i, who: whoOf(s), label: null, act: null } : null)).filter(Boolean)
     : tk.prev.rows.map((r) => ({ key: `s${r.seat}`, seat: r.seat, who: r.who, label: r.pos, act: r.act })).sort((x, y) => x.seat - y.seat)); // 席の番号順
@@ -141,14 +141,20 @@ export function openHHAuto({ playerId, table = false } = {}) {
       note: sanitizeNote(pr.note).trim(),
     };
   };
-  /** 1つ前のハンドからオリジナル・コーラーを決める（L・iso・SRP）。決まれば true */
+  /**
+   * 選んだハンドからオリジナル・コーラーを決める。両方決まれば 'all'、オリジナルだけなら 'orig'、決まらなければ false
+   * ハンドのシチュエーション（handSummary）と同じならその結果、違えば L・iso・SRP だけ handParts で決める
+   */
   const autoPick = () => {
     tk.orig = null; tk.callers = []; tk.auto = false;
-    if (tkFree() || !AUTO_SITS.has(d.situation)) return false;
-    const r = handParts(tk.prev, d.situation);
+    if (tkFree()) return false;
+    const sm = handSummary(tk.prev);
+    let r = null;
+    if (sm.situation === d.situation && sm.orig) r = { orig: sm.orig, callers: sm.callers || [] };
+    else if (AUTO_SITS.has(d.situation)) r = handParts(tk.prev, d.situation);
     if (!r) return false;
     tk.orig = `s${r.orig.seat}`; tk.callers = r.callers.map((x) => `s${x.seat}`); tk.auto = true;
-    return true;
+    return tk.callers.length ? 'all' : 'orig';
   };
 
   // アクション入力中の一時的な状態（bet/raise の額入力、AI のチェック）
@@ -164,7 +170,18 @@ export function openHHAuto({ playerId, table = false } = {}) {
   const seatName = (s) => (table ? `${esc(s.name)}（${s.pos}）` : s.hero ? `${esc(player.name)}（${s.pos}）` : s.pos);
   const stack = ['sit']; // 通ってきた画面
   const cur = () => stack[stack.length - 1];
-  const isDirty = () => stack.length > 1 || d.situation;
+  // 計測卓のリストでハンドを選んだとき：シチュエーションを決め、オリジナル・コーラーが決まればレートとオープン額の画面から（v47〜。「戻る」で直せる）
+  if (table && tk.prev) {
+    const sm = handSummary(tk.prev);
+    if (sm.situation) {
+      d.situation = sm.situation; carryOpen();
+      const r = autoPick();
+      if (r === 'all') stack.push('orig', 'callers', 'rate');
+      else if (r === 'orig') stack.push('orig', 'callers');
+    }
+  }
+  const start = { n: stack.length, sit: d.situation }; // 開いたときの状態（ここから変えていなければ、閉じるときに確認しない）
+  const isDirty = () => stack.length !== start.n || d.situation !== start.sit;
 
   // ---------- 各画面 ----------
   const big = (act, list, isOn, label = (v) => v) => `
@@ -172,7 +189,7 @@ export function openHHAuto({ playerId, table = false } = {}) {
       ${list.map((v) => `<button class="auto-opt ${isOn(v) ? 'on' : ''}" data-act="${act}" data-v="${esc(v)}">${esc(label(v))}</button>`).join('')}
     </div>`;
 
-  // 計測卓：人を選ぶボタン（mode：orig / callers）。1つ前のハンドからなら、そのときのポジションとアクションも出す
+  // 計測卓：人を選ぶボタン（mode：orig / callers）。選んだハンドからなら、そのときのポジションとアクションも出す
   const peopleHTML = (mode) => `<div class="auto-ppl">${candidates().map((c) => {
     const isOrig = tk.orig === c.key;
     const on = mode === 'orig' ? isOrig : tk.callers.includes(c.key);
@@ -185,9 +202,7 @@ export function openHHAuto({ playerId, table = false } = {}) {
     sit: {
       q: 'シチュエーション',
       // 下の方が押しやすいので、よく使うものほど下に置く
-      body: () => `${table ? `
-        <div class="auto-free-row"><button class="check ${tk.free ? 'on' : ''}" data-act="tk-free" role="checkbox" aria-checked="${tk.free}"><span class="pick-box">${icon.check}</span>任意入力<small>（2つ以上前のハンド。卓の人全員から選びます）</small></button></div>
-        ${tk.prev ? '' : '<p class="auto-note auto-free-note">「次へ」を押したハンドがまだないため、任意入力と同じく、人とボタンの席を選びます</p>'}` : ''}
+      body: () => `${table && tkFree() ? '<p class="auto-note auto-free-note">任意入力：卓の人全員から選び、そのハンドのボタンの席を選びます</p>' : ''}
         <div class="auto-list">${SIT_ORDER.map((v) => `<button class="auto-opt ${d.situation === v ? 'on' : ''}" data-act="sit" data-v="${v}">${SIT_LABEL[v] || v}</button>`).join('')}</div>`,
       ok: () => !!d.situation,
       noNext: true,
@@ -230,14 +245,14 @@ export function openHHAuto({ playerId, table = false } = {}) {
     // ---------- 計測卓：オリジナル・コーラー・ボタンの席 ----------
     orig: {
       q: 'オリジナル（raise 側）',
-      sub: () => (tk.auto ? '1つ前のハンドから選びました。直すときはタップ' : '1人選ぶと次へ進みます'),
+      sub: () => (tk.auto ? '選んだハンドから選びました。直すときはタップ' : '1人選ぶと次へ進みます'),
       body: () => peopleHTML('orig'),
       ok: () => !!tk.orig,
       next: () => 'callers',
     },
     callers: {
       q: 'コーラー',
-      sub: () => (tk.auto ? '1つ前のハンドから選びました。直すときはタップ' : '1人以上選んで「次へ」'),
+      sub: () => (tk.auto && tk.callers.length ? '選んだハンドから選びました。直すときはタップ' : '1人以上選んで「次へ」'),
       body: () => `${peopleHTML('callers')}<p class="auto-note">${tk.callers.length >= 2 ? `<b class="auto-mw">マルチウェイ</b>（${tk.callers.length + 1}人）` : tk.callers.length ? 'ヘッズアップ' : '&nbsp;'}</p>`,
       ok: () => tk.callers.length > 0,
       next: () => (tkFree() ? 'btn' : 'rate'),
@@ -705,12 +720,13 @@ export function openHHAuto({ playerId, table = false } = {}) {
             d.situation = v;
             if (table) {
               carryOpen();
-              // L・iso・SRP は1つ前のハンドから選んで、レートとオープン額へ（戻ると選ぶ画面で直せる）
-              if (autoPick()) { stack.push('orig', 'callers', 'rate'); draw(); return; }
-              if (!tkFree() && AUTO_SITS.has(v)) toast('1つ前のハンドと合わないため、オリジナルとコーラーを選んでください');
+              // 選んだハンドから決まれば、レートとオープン額へ（戻ると選ぶ画面で直せる）。オリジナルだけ決まればコーラーの画面へ
+              const r = autoPick();
+              if (r === 'all') { stack.push('orig', 'callers', 'rate'); draw(); return; }
+              if (r === 'orig') { stack.push('orig', 'callers'); draw(); return; }
+              if (!tkFree() && AUTO_SITS.has(v)) toast('選んだハンドと合わないため、オリジナルとコーラーを選んでください');
             }
             goNext(); return;
-          case 'tk-free': tk.free = !tk.free; tk.orig = null; tk.callers = []; tk.btn = null; carryBoard(); carryOpen(); break;
           case 'tk-orig':
             tk.orig = v; tk.callers = tk.callers.filter((x) => x !== v); tk.auto = false;
             goNext(); return;

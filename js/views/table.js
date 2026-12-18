@@ -5,7 +5,7 @@ import { esc, fmtRatio, rateLabel, compareRate } from '../format.js';
 import { cardHTML } from '../cards.js';
 import { icon } from '../icons.js';
 import { openSheet, toast, confirmDialog, pushLayer, dropLayer } from '../ui.js';
-import { ensureTable, layout, actOf, cycleAct, nextHand, undoHand, seatName, UNDO_MAX, sit, sitAnon, leave, setAway, setButton, anonToPlayer, resize, resetTable, statRates, myLabel, isTmp, tmpCount, applyScan, raiseFlow, tableRate, setTableRate } from '../track.js';
+import { ensureTable, layout, actOf, cycleAct, nextHand, undoHand, seatName, UNDO_MAX, sit, sitAnon, leave, setAway, setButton, anonToPlayer, resize, resetTable, statRates, myLabel, isTmp, tmpCount, applyScan, raiseFlow, tableRate, setTableRate, currentHand, handSummary, myName } from '../track.js';
 import { openCardPicker } from './cardPicker.js';
 import { infoButtonHTML } from './info.js';
 import { openEditor } from './editor.js';
@@ -145,6 +145,57 @@ const fullName = (s) => {
   if (a?.tmp) return a.tmp.unread ? '仮（名前を読めませんでした）' : `仮：${a.tmp.text}`;
   return a?.name ? `名前なし（${a.name}）` : '名前なし';
 };
+
+/**
+ * HH を入力するハンドのリスト（v47〜。ユーザー指定）：入力中のハンド（「今」）、「次へ」で残したハンド（新しい順に 1・2…。5個まで）、任意入力。
+ * 各行はシチュエーション・オリジナル・コーラー（c 席番号と名前。入り切らなければ席番号だけ）。フロップまで行っていないハンドは押せない
+ */
+function openHHList(t) {
+  const items = [];
+  const now = currentHand(t);
+  if (now) items.push({ no: '今', u: now });
+  [...t.undo].reverse().forEach((u, k) => items.push({ no: String(k + 1), u }));
+  const nm = (w) => {
+    if (w?.kind === 'me') return myName();
+    if (w?.kind === 'anon') return state.table?.anons?.[w.aid]?.name || '名前なし';
+    return findPlayer(w?.id)?.name || '';
+  };
+  const origName = (r) => (r.who?.kind === 'anon' && !state.table?.anons?.[r.who.aid]?.name ? `名前なし（${r.seat + 1}番）` : r.who?.kind === 'me' ? myLabel() : nm(r.who));
+  const rowHTML = (it, i) => {
+    const sm = handSummary(it.u);
+    const sit = sm.situation ? sm.situation + (sm.callers?.length >= 2 ? 'm' : '') + (it.u.straddle ? 's' : '') : '—';
+    const l1 = sm.orig ? `<b>${esc(sit)}</b><span>オリジナル ${esc(origName(sm.orig))}</span>` : `<b>${esc(sit)}</b>`;
+    let l2 = 'フロップなし', short = '';
+    if (sm.flop) {
+      if (!sm.callers) l2 = 'c ?';
+      else { l2 = 'c ' + sm.callers.map((r) => `${r.seat + 1}番 ${nm(r.who)}`).join('・'); short = `c ${sm.callers.map((r) => r.seat + 1).join('・')}番`; }
+    }
+    return `<button class="hl-row ${it.u.cur ? 'is-cur' : ''}" data-hl="${i}" ${sm.flop ? '' : 'disabled'}>
+      <b class="hl-no">${esc(it.no)}</b><span class="hl-l1">${l1}</span>
+      <small class="hl-l2"${short ? ` data-short="${esc(short)}"` : ''}>${esc(l2)}</small></button>`;
+  };
+  openSheet({
+    cls: 'tk-side hl-sheet',
+    render(el, close) {
+      el.innerHTML = `
+        <div class="sheet-grip"></div>
+        <h2 class="sheet-title">HH を入力するハンド</h2>
+        ${items.length ? '' : '<small class="hint tk-m-hint">「次へ」を押したハンドがまだありません</small>'}
+        <div class="hl-list">${items.map(rowHTML).join('')}
+          <button class="hl-free" data-hl="free">任意入力（卓の人全員から選ぶ）</button></div>
+        <button class="btn btn-block" data-act="close">やめる</button>`;
+      // コーラーが入り切らなければ席番号だけにする
+      requestAnimationFrame(() => el.querySelectorAll('.hl-l2[data-short]').forEach((x) => { if (x.scrollWidth > x.clientWidth + 1) x.textContent = x.dataset.short; }));
+      el.addEventListener('click', (e) => {
+        if (e.target.closest('[data-act="close"]')) { close(); return; }
+        const b = e.target.closest('[data-hl]');
+        if (!b || b.disabled) return;
+        close();
+        openHHAuto({ table: true, hand: b.dataset.hl === 'free' ? null : items[Number(b.dataset.hl)].u });
+      });
+    },
+  });
+}
 
 /** 卓に座っていないプレイヤー（seatedOnly：今日の同卓者だけ） */
 function freePlayers(t, seatedOnly) {
@@ -562,9 +613,9 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
           case 'size': changeSize(Number(b.dataset.v)); break;
           case 'reset': resetAll(); break;
           case 'hh':
-            // 1つ前のハンドの HH を入力（オリジナル・コーラーを卓の人から選ぶ）
+            // HH を入力するハンドをリストから選ぶ（v47〜。オリジナル・コーラーを卓の人から選ぶ）
             if (t.seats.filter(Boolean).length < 2) { say('卓に2人以上座らせてください'); break; }
-            openHHAuto({ table: true });
+            openHHList(t);
             break;
           case 'cam': chooseImage((f) => scan(f)); break;
           case 'tmp-all': { const n = confirmAllSingle(); if (n) { save(); say(`${n}人を確定しました`); } break; }
