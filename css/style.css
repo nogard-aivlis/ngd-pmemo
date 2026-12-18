@@ -1009,3 +1009,18 @@ label.sys-row:active { background: var(--surface2); }
 .cp-unk { display: grid; grid-template-columns: repeat(13, 1fr); gap: 3px; margin-top: 8px; align-items: center; }
 .cp-slot { padding: 0; border: 0; background: none; font: inherit; line-height: 0; }
 .cp-hint { display: block; margin-top: 6px; }
+
+/* インフォメーション：計測卓のアイコン・ボタンの見本（卓と同じクラスを使い、置き方だけ文章の中に直す。v50〜） */
+.info-tk { display: inline-flex; align-items: center; vertical-align: middle; margin: 1px 2px; pointer-events: none; }
+.info-tk .tk-dbtn, .info-tk .tk-coins, .info-tk .tk-hh, .info-tk .tk-cam { position: static; transform: none; }
+.info-tk .tk-coins i:first-child { margin-left: 0; }
+.info-tk .tk-hh { height: 28px; padding: 0 10px 0 8px; font-size: 12px; gap: 6px; }
+.info-tk .tk-cam { width: 34px; height: 28px; }
+.info-tk .tk-cam svg { width: 18px; height: 18px; }
+.info-tk .tk-next, .info-tk .tk-back { flex: none; display: inline-flex; align-items: center; height: 28px; padding: 0 12px; font-size: 13px; }
+.info-tk .tk-size span { display: inline-block; padding: 4px 8px; font-size: 12px; color: var(--muted); background: var(--surface2); }
+.info-tk .tk-size span.on { background: #3a4658; color: #fff; font-weight: 700; }
+.info-tk .tk-rate { display: inline-block; font-size: 12px; padding: 2px 10px; }
+.info-tk .tk-board { padding: 2px 4px; gap: 3px; background: #123322; border-radius: 6px; }
+.info-tk .tk-board .pc { min-width: 14px; height: 20px; }
+.info-tk-dealer .tk-dealer { width: 30px; height: 30px; }

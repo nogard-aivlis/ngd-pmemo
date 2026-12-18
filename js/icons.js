@@ -25,3 +25,16 @@ export const icon = {
   chevron: svg('<path d="M9 6l6 6-6 6"/>', 'width="18" height="18"'),
   memo: svg('<path d="M5 4h14v16H5z"/><path d="M8.5 9h7M8.5 13h7M8.5 17h4"/>', 'width="15" height="15"'),
 };
+
+// 計測卓のディーラーの席（飾り）：丸に沿って DEALER、中央に ♠（卓とインフォメーションで使う）
+let dealerId = 0;
+export const dealerSVG = () => {
+  const id = `tk-dl${dealerId++}`;
+  return `<svg class="tk-dealer" viewBox="0 0 62 62" aria-hidden="true">
+    <circle cx="31" cy="31" r="29" fill="#2b2320" stroke="#7a5c40" stroke-width="2.5"/>
+    <circle cx="31" cy="31" r="22.5" fill="none" stroke="#5a4636" stroke-width="1" stroke-dasharray="2 2"/>
+    <path id="${id}" d="M 13 33 A 18 18 0 0 1 49 33" fill="none"/>
+    <text font-size="9" font-weight="800" fill="#d9b48c" letter-spacing="1.4"><textPath href="#${id}" startOffset="50%" text-anchor="middle">DEALER</textPath></text>
+    <text x="31" y="33" font-size="22" text-anchor="middle" dominant-baseline="central" fill="#d9b48c">&#9824;</text>
+  </svg>`;
+};

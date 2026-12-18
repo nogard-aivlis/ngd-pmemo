@@ -3,7 +3,7 @@
 import { state, commit, findPlayer, isSeated, affName } from '../store.js';
 import { esc, fmtRatio, rateLabel, compareRate } from '../format.js';
 import { cardHTML } from '../cards.js';
-import { icon } from '../icons.js';
+import { icon, dealerSVG } from '../icons.js';
 import { openSheet, toast, confirmDialog, pushLayer, dropLayer } from '../ui.js';
 import { ensureTable, layout, actOf, cycleAct, nextHand, undoHand, seatName, UNDO_MAX, sit, sitAnon, leave, setAway, setButton, anonToPlayer, resize, resetTable, statRates, myLabel, isTmp, tmpCount, applyScan, raiseFlow, tableRate, setTableRate, currentHand, handSummary, myName } from '../track.js';
 import { openCardPicker } from './cardPicker.js';
@@ -17,19 +17,6 @@ const collator = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' })
 const ACT_TEXT = { r: 'R', c: 'C', f: 'F', x: 'X' };
 const SEAT_W = 76, SEAT_H = 48; // 席の大きさ（CSS の .tk-seat と同じ）
 const COINS = { SB: 1, BB: 2, STR: 4 };
-
-// ディーラーの席（飾り）：丸に沿って DEALER、中央に ♠
-let dealerId = 0;
-const dealerSVG = () => {
-  const id = `tk-dl${dealerId++}`;
-  return `<svg class="tk-dealer" viewBox="0 0 62 62" aria-hidden="true">
-    <circle cx="31" cy="31" r="29" fill="#2b2320" stroke="#7a5c40" stroke-width="2.5"/>
-    <circle cx="31" cy="31" r="22.5" fill="none" stroke="#5a4636" stroke-width="1" stroke-dasharray="2 2"/>
-    <path id="${id}" d="M 13 33 A 18 18 0 0 1 49 33" fill="none"/>
-    <text font-size="9" font-weight="800" fill="#d9b48c" letter-spacing="1.4"><textPath href="#${id}" startOffset="50%" text-anchor="middle">DEALER</textPath></text>
-    <text x="31" y="33" font-size="22" text-anchor="middle" dominant-baseline="central" fill="#d9b48c">&#9824;</text>
-  </svg>`;
-};
 
 /** 名前の先頭2文字（自分は「自分」、名前なしは「？」。スクショから読んだ名前があればその先頭2文字） */
 const shortName = (s) => (s.kind === 'me' ? '自分' : [...seatName(s)].slice(0, 2).join(''));
