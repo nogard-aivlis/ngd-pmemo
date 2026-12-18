@@ -559,10 +559,11 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
   });
 }
 
-/** その場でレートを追加する小さなダイアログ */
-export function openRateForm(onAdded) {
+/** その場でレートを追加する小さなダイアログ（cls：計測卓から開くときは 'tk-side'） */
+export function openRateForm(onAdded, { cls = '' } = {}) {
   openSheet({
     kind: 'dialog',
+    cls,
     render(el, close) {
       el.innerHTML = `
         <h2 class="dlg-title">レートを追加</h2>

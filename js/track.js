@@ -1,6 +1,6 @@
 // 計測卓：席・ボタン・プリフロップの最初のアクションから VPIP / PFR / 3bet を数える
 // 画面は views/table.js。ここは計算と卓の操作、計測の表示用の文字・表（commit は呼ぶ側で行う）
-import { state, businessDay, findPlayer, cleanAppNames, uid, useRate, seatOk, POSITIONS } from './store.js';
+import { state, businessDay, findPlayer, cleanAppNames, uid, useRate, seatOk, POSITIONS, findRakeSet, shopAff, isRegAff } from './store.js';
 import { esc } from './format.js';
 import { hasSame } from './dedup.js';
 
@@ -33,6 +33,9 @@ const BACK_POS = ['CO', 'HJ', 'LJ', 'MP'];
              rows はプリフロップのアクション順。HH の入力（v47〜 リストから選んだハンド）にも使う（seat・act・straddle は v43〜）
              amts・resp・board・rate・recs は v45〜。recs＝「次へ」で自動で作った記録 [{ who, kind, id }]（「戻る」で消す）
    hands:    今日数えたハンド数
+   shop:     { affId, setId } | null（プレイ中の店舗＝所属（REG 以外）と、選んだ組＝state.rakeSets の id。setId が null ならレーキ未設定。v52〜）
+             営業日が変わると消える（作り直すため）。リセットでは残す
+   shopAdded:[playerId]（店舗の所属を卓が自動で足したプレイヤー。店舗を変えた・外したとき、座っている人からはこの所属だけ外す。v52〜）
  }
 */
 export function newTable(size = 9) {
@@ -47,6 +50,8 @@ export function ensureTable() {
   }
   t.acts ||= {}; t.anons ||= {}; t.undo ||= []; t.hands ||= 0;
   t.amts ||= {}; t.resp ||= {}; if (!Array.isArray(t.board)) t.board = [];
+  if (!t.shop || typeof t.shop !== 'object' || !shopAff(t.shop.affId)) t.shop = null;
+  if (!Array.isArray(t.shopAdded)) t.shopAdded = [];
   let me = false;
   t.seats = t.seats.map((s) => {
     if (!s) return null;
@@ -326,8 +331,11 @@ export function undoHand(t) {
 // ---------- 席の操作 ----------
 const sameWho = (s, who) => s && who && s.kind === who.kind && (who.kind === 'me' || (who.kind === 'player' ? s.id === who.id : s.aid === who.aid));
 
-/** 席に座らせる（すでに別の席にいれば移動）。プレイヤーは同卓（★）も ON にする */
-export function sit(t, i, who) {
+/**
+ * 席に座らせる（すでに別の席にいれば移動）。プレイヤーは同卓（★）も ON にし、卓の店舗の所属を足す（v52〜）
+ * shop=false：店舗の所属を足さない（卓から新しく登録したとき。所属は編集画面で最初から入れてあり、外したならそのままにする）
+ */
+export function sit(t, i, who, { shop = true } = {}) {
   t.seats = t.seats.map((s) => (sameWho(s, who) ? null : s));
   if (who.kind === 'anon' && !t.anons[who.aid]) t.anons[who.aid] = { stats: {} };
   t.seats[i] = { ...who };
@@ -339,7 +347,84 @@ export function sit(t, i, who) {
       p.seatedDay = day;
       if (!state.history.some((h) => h.day === day && h.playerId === p.id)) state.history.push({ day, playerId: p.id, at: Date.now() });
     }
+    if (shop) addShopAff(t, who.id);
+    else noteShopPreset(t, who.id);
   }
+}
+
+// ---------- 店舗・レーキ（v52〜） ----------
+/** 卓の店舗と組（{ aff, set }。set は null ならレーキ未設定）。店舗が未設定・消えていれば null */
+export function tableShop(t) {
+  const aff = t?.shop && shopAff(t.shop.affId);
+  if (!aff) return null;
+  const set = findRakeSet(t.shop.setId);
+  return { aff, set: set && set.affId === aff.id ? set : null };
+}
+/** 店舗の所属を自動で足してよいプレイヤーか（所属に REG がある人には足さない） */
+const regPlayer = (p) => (p.affiliationIds || []).some((id) => isRegAff(state.affiliations.find((a) => a.id === id)));
+/** 卓の店舗の所属をプレイヤーに足す（持っていなければ。足した人を覚える）。足したら true */
+function addShopAff(t, playerId) {
+  const sh = tableShop(t);
+  const p = findPlayer(playerId);
+  if (!sh || !p || regPlayer(p)) return false;
+  if (!Array.isArray(p.affiliationIds)) p.affiliationIds = [];
+  if (p.affiliationIds.includes(sh.aff.id)) return false;
+  p.affiliationIds.push(sh.aff.id);
+  if (!Array.isArray(t.shopAdded)) t.shopAdded = [];
+  if (!t.shopAdded.includes(playerId)) t.shopAdded.push(playerId);
+  return true;
+}
+/** 卓から新しく登録した人：店舗の所属を（編集画面で最初から入れたまま）持っていれば、卓が足した人として覚える */
+function noteShopPreset(t, playerId) {
+  const sh = tableShop(t);
+  const p = findPlayer(playerId);
+  if (!sh || !p || !(p.affiliationIds || []).includes(sh.aff.id)) return;
+  if (!Array.isArray(t.shopAdded)) t.shopAdded = [];
+  if (!t.shopAdded.includes(playerId)) t.shopAdded.push(playerId);
+}
+/** 座っている人（一時離席も）から、卓が自動で足した店舗の所属を外す（もう席を離れた人はそのまま） */
+function removeShopAff(t) {
+  const sh = tableShop(t);
+  if (sh) {
+    const seated = new Set(t.seats.filter((s) => s?.kind === 'player').map((s) => s.id));
+    for (const id of t.shopAdded || []) {
+      const p = seated.has(id) && findPlayer(id);
+      if (p) p.affiliationIds = p.affiliationIds.filter((a) => a !== sh.aff.id);
+    }
+  }
+  t.shopAdded = [];
+}
+/** 座っている人全員に店舗の所属を足す。足した人数を返す */
+function addShopAffAll(t) {
+  let n = 0;
+  for (const s of t.seats) if (s?.kind === 'player' && addShopAff(t, s.id)) n++;
+  return n;
+}
+/**
+ * 卓の店舗を決める（affId が null なら外す）。同じ店舗なら組はそのまま。
+ * 店舗が変わったら組は未設定にし、前の店舗で卓が足した所属を座っている人から外して、新しい店舗の所属を足す
+ * 戻り値：新しく所属を足した人数
+ */
+export function setTableShop(t, affId) {
+  const cur = tableShop(t);
+  if (affId && cur?.aff.id === affId) return addShopAffAll(t);
+  if (affId && !shopAff(affId)) return 0;
+  removeShopAff(t);
+  t.shop = affId ? { affId, setId: null } : null;
+  return addShopAffAll(t);
+}
+/** 組を選ぶ（その店舗にして、卓のレートも組のレートにする）。setId が null なら組だけ外す。戻り値：新しく所属を足した人数 */
+export function setTableSet(t, setId) {
+  if (!setId) { if (t.shop) t.shop.setId = null; return 0; }
+  const set = findRakeSet(setId);
+  if (!set) return 0;
+  const n = setTableShop(t, set.affId);
+  if (!t.shop) return n;
+  t.shop.setId = set.id;
+  const r = state.rates.find((x) => Number(x.sb) === Number(set.rate.sb) && Number(x.bb) === Number(set.rate.bb) && Number(x.ante || 0) === Number(set.rate.ante || 0));
+  if (r) setTableRate(t, r);
+  else t.rate = { id: null, sb: set.rate.sb, bb: set.rate.bb, ante: set.rate.ante };
+  return n;
 }
 
 const newAid = () => 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -435,6 +520,7 @@ function clearSeatInput(t, i) { delete t.acts[i]; if (t.amts) delete t.amts[i]; 
 export function resetTable(t) {
   const n = newTable(t.size);
   if (t.rate) n.rate = t.rate;
+  if (t.shop) n.shop = { ...t.shop }; // 店舗・レーキも残す（v52〜）
   state.table = n;
   return n;
 }
@@ -451,9 +537,9 @@ export function setButton(t, i) { t.button = i; t.acts = {}; t.amts = {}; t.resp
 
 /**
  * 名前なしの人の計測をプレイヤーに移す（新しく登録・登録済みのプレイヤーに付け替え）。
- * 席もそのプレイヤーにして、「戻る」の記録の保存先も付け替える
+ * 席もそのプレイヤーにして、「戻る」の記録の保存先も付け替える。shop：sit() と同じ（新しく登録したときは false）
  */
-export function anonToPlayer(t, aid, playerId) {
+export function anonToPlayer(t, aid, playerId, { shop = true } = {}) {
   const p = findPlayer(playerId);
   const a = t.anons[aid];
   if (!p || !a) return false;
@@ -470,7 +556,7 @@ export function anonToPlayer(t, aid, playerId) {
   const i = t.seats.findIndex((s) => s?.kind === 'anon' && s.aid === aid);
   const away = i >= 0 && t.seats[i].away;
   t.seats = t.seats.map((s) => (s?.kind === 'player' && s.id === playerId ? null : s));
-  if (i >= 0) { sit(t, i, { kind: 'player', id: playerId }); if (away) t.seats[i].away = true; }
+  if (i >= 0) { sit(t, i, { kind: 'player', id: playerId }, { shop }); if (away) t.seats[i].away = true; }
   delete t.anons[aid];
   p.updatedAt = Date.now();
   return true;

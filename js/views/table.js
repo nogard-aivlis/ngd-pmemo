@@ -1,16 +1,18 @@
 // 計測卓の画面：卓のまわりに席を並べ、タップでプリフロップの最初のアクションを入れて「次へ」で数える
 // 計算と卓の操作は js/track.js
 import { state, commit, findPlayer, isSeated, affName } from '../store.js';
-import { esc, fmtRatio, rateLabel, compareRate } from '../format.js';
+import { esc, fmtRatio, rateLabel, compareRate, rakeLines } from '../format.js';
 import { cardHTML } from '../cards.js';
 import { icon, dealerSVG } from '../icons.js';
 import { openSheet, toast, confirmDialog, pushLayer, dropLayer } from '../ui.js';
-import { ensureTable, layout, actOf, cycleAct, nextHand, undoHand, seatName, UNDO_MAX, sit, sitAnon, leave, setAway, setButton, anonToPlayer, resize, resetTable, statRates, myLabel, isTmp, tmpCount, applyScan, raiseFlow, tableRate, setTableRate, currentHand, handSummary, myName } from '../track.js';
+import { ensureTable, layout, actOf, cycleAct, nextHand, undoHand, seatName, UNDO_MAX, sit, sitAnon, leave, setAway, setButton, anonToPlayer, resize, resetTable, statRates, myLabel, isTmp, tmpCount, applyScan, raiseFlow, tableRate, setTableRate, currentHand, handSummary, myName, tableShop, setTableShop, setTableSet } from '../track.js';
 import { openCardPicker } from './cardPicker.js';
 import { infoButtonHTML } from './info.js';
 import { openEditor } from './editor.js';
 import { openHHAuto } from './hhAuto.js';
 import { chooseImage, scanTableImage, openConfirm, confirmAllSingle } from './tableScan.js';
+import { shopList, setsOf, setRowHTML, openRakeSetForm, addShop } from './rakeSets.js';
+import { openRateForm } from './hhEditor.js';
 
 const collator = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' });
 
@@ -114,6 +116,110 @@ function pickSheet({ title, sub = '', head = '', hint = '', rows, onPick }) {
       });
     },
   });
+}
+
+/**
+ * 店舗・レート・レーキのシート（v52〜。卓の中央の店舗・レートから開く）
+ * 店舗を選ぶとすぐ卓の店舗になり（座っている人に所属を足す）、その店舗の組が出る。組を押すとレートとレーキが卓に入る。
+ * 店舗がなければレートだけ選べる。onChange：卓を保存して描き直す、say：卓のメッセージ
+ */
+function shopSheet({ onChange, say }) {
+  const added = (n, sh) => { if (n && sh) say(`${n}人に所属「${sh.aff.name}」を足しました`); };
+  openSheet({
+    cls: 'tk-side',
+    render(el, close) {
+      const draw = () => {
+        const t = ensureTable();
+        const sh = tableShop(t);
+        const rate = tableRate(t);
+        const same = (r) => rate && +r.sb === +rate.sb && +r.bb === +rate.bb && +(r.ante || 0) === +(rate.ante || 0);
+        el.innerHTML = `
+          <div class="sheet-grip"></div>
+          <h2 class="sheet-title">店舗・レート・レーキ<small class="tk-m-sub">計測卓</small></h2>
+          <div class="rk-lbl">店舗</div>
+          <div class="chips chips-pick rk-chips">
+            ${shopList().map((a) => `<button class="chip chip-toggle ${sh?.aff.id === a.id ? 'on' : ''}" data-act="shop" data-id="${a.id}">${esc(a.name)}</button>`).join('')}
+            <button class="chip chip-toggle chip-add" data-act="shop-new">＋ 新しい店舗</button>
+          </div>
+          ${sh ? `
+            <div class="rk-lbl">レート・レーキ（押すと卓に入る）</div>
+            <div class="rk-list">${setsOf(sh.aff.id).map((e) => setRowHTML(e, { on: sh.set?.id === e.id, act: 'pick-set', mark: true })).join('') || '<div class="dt-none">まだ組がありません</div>'}</div>
+            <button class="btn btn-block rk-add" data-act="set-add">＋ ${esc(sh.aff.name)} の組を追加</button>` : `
+            <div class="rk-lbl">レート（店舗を選ばずにレートだけ決める）</div>
+            <div class="rk-list">${[...state.rates].sort(compareRate).map((r) => `<div class="rk-row ${same(r) ? 'on' : ''}"><button class="rk-main" data-act="pick-rate" data-id="${r.id}"><span class="rk-mark">${same(r) ? '●' : ''}</span><b class="rk-rate">${esc(rateLabel(r, true))}</b></button></div>`).join('')}</div>
+            <button class="btn btn-block rk-add" data-act="rate-new">＋ レートを追加</button>`}
+          <small class="hint rk-hint">レートは記録と HH 入力に使います。ほかの入力の「次からのレート」も同じになります</small>
+          <div class="rk-btns">
+            ${sh ? '<button class="btn" data-act="shop-off">店舗を外す</button>' : ''}
+            <button class="btn" data-act="close">閉じる</button>
+          </div>`;
+      };
+      draw();
+      const pickShop = (id) => {
+        const t = ensureTable();
+        const n = setTableShop(t, id);
+        onChange();
+        added(n, tableShop(t));
+        draw();
+      };
+      el.addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-act]');
+        if (!b) return;
+        const t = ensureTable();
+        switch (b.dataset.act) {
+          case 'close': close(); break;
+          case 'shop': pickShop(b.dataset.id); break;
+          case 'shop-new': { const a = await addShop({ cls: 'tk-side' }); if (a) pickShop(a.id); break; }
+          case 'shop-off': setTableShop(t, null); onChange(); draw(); break;
+          case 'pick-set': {
+            const n = setTableSet(t, b.dataset.id);
+            onChange();
+            close();
+            added(n, tableShop(t));
+            break;
+          }
+          case 'set-edit': {
+            const set = state.rakeSets.find((x) => x.id === b.dataset.id);
+            if (!set) break;
+            const done = () => {
+              // 卓で選んでいる組を直したら、レートも合わせ直す
+              const tt = ensureTable();
+              if (tt.shop?.setId === set.id && state.rakeSets.some((x) => x.id === set.id)) added(setTableSet(tt, set.id), tableShop(tt));
+              onChange();
+              draw();
+            };
+            openRakeSetForm({ set, cls: 'tk-side', onSaved: done, onDeleted: done });
+            break;
+          }
+          case 'set-add': {
+            const sh = tableShop(t);
+            openRakeSetForm({
+              affId: sh?.aff.id, cls: 'tk-side',
+              onSaved: (set) => { const tt = ensureTable(); const n = setTableSet(tt, set.id); onChange(); close(); added(n, tableShop(tt)); },
+            });
+            break;
+          }
+          case 'pick-rate': {
+            const r = state.rates.find((x) => x.id === b.dataset.id);
+            if (r) { setTableRate(t, r); onChange(); }
+            close();
+            break;
+          }
+          case 'rate-new':
+            openRateForm((r) => { setTableRate(ensureTable(), r); onChange(); close(); }, { cls: 'tk-side' });
+            break;
+        }
+      });
+    },
+  });
+}
+
+/** 卓の中央の店舗・レーキ（v52〜）。店舗が未設定なら「店舗 ?」、レーキが未設定なら「レーキ ?」（黄色の点線） */
+function shopHTML(t) {
+  const sh = tableShop(t);
+  if (!sh) return '<button class="tk-shop is-unset" data-act="shop" aria-label="店舗・レーキを決める"><span class="tk-q">店舗 ?</span></button>';
+  const lines = sh.set ? rakeLines(sh.set.rake) : [];
+  return `<button class="tk-shop" data-act="shop" aria-label="店舗・レーキを変える"><b>${esc(sh.aff.name)}</b>${lines.length ? lines.map((l) => `<span>${esc(l)}</span>`).join('') : '<span class="tk-q">レーキ ?</span>'}</button>`;
 }
 
 /** 長押しの詳細：VPIP・PFR・3bet・Ft3・ハンド数 */
@@ -252,6 +358,7 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
           <div class="tk-stage" id="tk-stage">
             <div class="tk-felt"></div>
             <div class="tk-center">
+              ${shopHTML(t)}
               <button class="tk-rate" data-act="rate" aria-label="レートを切り替える">${rate ? esc(rateLabel(rate)) : 'レート'} ▾</button>
               <button class="tk-board" data-act="board" aria-label="ボードを入力">${[0, 1, 2, 3, 4].map((k) => cardHTML(t.board[k])).join('')}</button>
             </div>
@@ -425,7 +532,8 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
         if (v === 'anon') { sitAnon(t, i); save(); return; }
         if (v.startsWith('p:')) { sit(t, i, { kind: 'player', id: v.slice(2) }); save(); return; }
         if (v === 'new') {
-          openEditor({ onSaved: (id) => { const tt = ensureTable(); if (!tt.seats[i]) sit(tt, i, { kind: 'player', id }); save(); } });
+          // 卓の店舗の所属を最初から入れる（v52〜）
+          openEditor({ presetAffId: tableShop(t)?.aff.id || null, onSaved: (id) => { const tt = ensureTable(); if (!tt.seats[i]) sit(tt, i, { kind: 'player', id }, { shop: false }); save(); } });
           return;
         }
         if (v === 'others') {
@@ -451,7 +559,7 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
         }
         if (v === 'register' && s.kind === 'anon') {
           const aid = s.aid;
-          openEditor({ presetName: t.anons?.[aid]?.name || '', onSaved: (id) => { anonToPlayer(ensureTable(), aid, id); save(); } });
+          openEditor({ presetName: t.anons?.[aid]?.name || '', presetAffId: tableShop(t)?.aff.id || null, onSaved: (id) => { anonToPlayer(ensureTable(), aid, id, { shop: false }); save(); } });
           return;
         }
         if (v === 'attach' && s.kind === 'anon') {
@@ -579,18 +687,11 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
             break;
           }
           case 'undo': if (undoHand(t)) { closePad(); save(); } break;
-          case 'rate': {
-            // 卓のレート：リストから切り替え（小さい順）
-            const cur = tableRate(t);
-            const same = (r) => cur && +r.sb === +cur.sb && +r.bb === +cur.bb && +r.ante === +cur.ante;
-            pickSheet({
-              title: 'レート', sub: '計測卓',
-              hint: '記録と HH 入力に使います。ほかの入力の「次からのレート」も同じになります',
-              rows: [...state.rates].sort(compareRate).map((r) => ({ v: r.id, html: `${same(r) ? '<b class="pp-star">●</b>' : ''}${esc(rateLabel(r, true))}` })),
-              onPick: (id) => { const r = state.rates.find((x) => x.id === id); if (r) { setTableRate(ensureTable(), r); save(); } },
-            });
+          case 'rate':
+          case 'shop':
+            // 店舗・レート・レーキ（v52〜。レートのボタンも同じシート。店舗がなければレートだけ選べる）
+            shopSheet({ onChange: save, say });
             break;
-          }
           case 'board':
             openCardPicker({
               title: 'ボード', min: 0, max: 5, selected: t.board,

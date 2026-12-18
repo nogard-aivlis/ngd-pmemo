@@ -69,6 +69,21 @@ export function splitByRate(entries) {
 /** レートの並び順：BB → SB → アンティ の小さい順 */
 export const compareRate = (a, b) => (Number(a.bb) || 0) - (Number(b.bb) || 0) || (Number(a.sb) || 0) - (Number(b.sb) || 0) || (Number(a.ante) || 0) - (Number(b.ante) || 0);
 
+/** 額と単位の表示（bb は「4bb」、点数は「100.」） */
+export const unitAmt = (v, unit) => `${Number(v)}${unit === 'pt' ? '.' : 'bb'}`;
+/**
+ * レーキの表示（行ごと。v52〜）。未入力は []
+ * % レーキ：['5% 4bb', '▲0.5bb']（上限・切り上げ▲/切り捨て▼はあるときだけ）、タイムレーキ：['1000./0.5h']
+ */
+export function rakeLines(r) {
+  if (!r) return [];
+  if (r.kind === 'time') return [`${unitAmt(r.v, r.unit)}/${r.per === '0.5h' ? '0.5h' : 'h'}`];
+  if (r.kind !== 'pct') return [];
+  const out = [`${Number(r.pct)}%` + (r.cap ? ` ${unitAmt(r.cap.v, r.cap.unit)}` : '')];
+  if (r.round) out.push(`${r.round.dir === 'down' ? '▼' : '▲'}${unitAmt(r.round.v, r.round.unit)}`);
+  return out;
+}
+
 /** RFIで3betなどを受けた記録があるか */
 export const rfiFaced = (e) => !!(e.vsPos || e.vsAct || e.vsJam || e.vsAmount || e.myAct);
 

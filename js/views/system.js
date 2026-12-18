@@ -10,6 +10,7 @@ import { backupDue, syncBackupNotice, setBackupNotify, notifySupported, BACKUP_D
 import { infoButtonHTML } from './info.js';
 import { appNamesHTML, addAppName, removeAppName } from './appNames.js';
 import { statRates, statLineText, statsTableHTML, myName } from '../track.js';
+import { shopList, setsOf, setRowHTML, openRakeSetForm } from './rakeSets.js';
 
 const up = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>';
 const down = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
@@ -49,6 +50,7 @@ export function openSystem() {
       <button class="sys-row" data-act="tags"><span>タグの編集</span><em>${state.tags.length}件</em>${icon.chevron}</button>
       <button class="sys-row" data-act="affs"><span>所属の編集</span><em>${state.affiliations.length}件</em>${icon.chevron}</button>
       <button class="sys-row" data-act="rates"><span>レートの編集</span><em>${esc(rateLabel(state.rates.find((r) => r.id === state.defaultRateId), true))}</em>${icon.chevron}</button>
+      <button class="sys-row" data-act="shops"><span>店舗・レート・レーキ<small>計測卓で店舗を選ぶと出る組</small></span><em>${state.rakeSets.length}件</em>${icon.chevron}</button>
     </div>
     <div class="sys-group">
       <div class="sys-row sys-row-static">
@@ -72,6 +74,7 @@ export function openSystem() {
       case 'tags': openNameList('tags', draw); break;
       case 'affs': openNameList('affs', draw); break;
       case 'rates': openRates(draw); break;
+      case 'shops': openShops(draw); break;
       case 'hour': {
         const before = businessDay();
         state.settings.dayStartHour = (state.settings.dayStartHour + Number(b.dataset.v) + 24) % 24;
@@ -180,14 +183,16 @@ function openNameList(type, refreshParent) {
             return;
           }
         }
+        const sets = isTag ? 0 : state.rakeSets.filter((e) => e.affId === it.id).length; // 店舗・レート・レーキの組（v52〜）
         const ok = await confirmDialog({
           title: `「${it.name}」を削除しますか？`,
-          message: n ? `${n}人のプレイヤーからこの${label}が外れます。` : '',
+          message: [n ? `${n}人のプレイヤーからこの${label}が外れます。` : '', sets ? `この店舗の組（レート・レーキ）も${sets}件消えます。` : ''].join(''),
           okText: '削除',
           danger: true,
         });
         if (!ok) return;
         arr.splice(i, 1);
+        if (sets) state.rakeSets = state.rakeSets.filter((e) => e.affId !== it.id);
         state.players.forEach((p) => { p[field] = p[field].filter((x) => x !== it.id); });
         if (isTag) state.settings.tagFilter = state.settings.tagFilter.filter((x) => x !== it.id);
         toast('削除しました');
@@ -241,6 +246,27 @@ function openRates(refreshParent) {
     commit();
     draw();
     refreshParent();
+  });
+}
+
+// ---------- 店舗・レート・レーキの組（v52〜） ----------
+function openShops(refreshParent) {
+  page('店舗・レート・レーキ', () => {
+    const shops = shopList().filter((a) => setsOf(a.id).length);
+    return `
+    <p class="hint sys-note">計測卓で店舗を選ぶと、その店舗の組（レートとレーキ）が出ます。押すと修正・削除できます。店舗は所属から選びます（REG 以外）。</p>
+    ${shops.length ? shops.map((a) => `
+      <h2 class="sys-sub">${esc(a.name)}</h2>
+      <div class="rk-list">${setsOf(a.id).map((e) => setRowHTML(e)).join('')}</div>`).join('') : '<div class="dt-none">まだありません</div>'}
+    <button class="btn btn-block rk-add" data-act="add">＋ 組を追加</button>`;
+  },
+  async (b, draw) => {
+    const done = () => { draw(); refreshParent(); };
+    if (b.dataset.act === 'add') openRakeSetForm({ onSaved: done });
+    else if (b.dataset.act === 'set-edit') {
+      const set = state.rakeSets.find((e) => e.id === b.dataset.id);
+      if (set) openRakeSetForm({ set, onSaved: done, onDeleted: done });
+    }
   });
 }
 

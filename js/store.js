@@ -63,6 +63,10 @@ export const PF_LABEL = { o: 'オリジナル', c: 'コーラー' };
    tags:         [{ id, name }],   // 配列順 = 表示順
    rates:        [{ id, sb, bb, ante }],
    defaultRateId,
+   rakeSets:     [{ id, affId, rate:{sb,bb,ante}, rake }],   // 店舗（所属。REG 以外）・レート・レーキの組（v52〜。計測卓で選ぶ）
+               // rate は値をコピーして持つ（レートを消しても組は残る）
+               // rake = null（未入力） | { kind:'pct', pct, cap:{ v, unit } | null, round:{ dir:'up'|'down', v, unit } | null }
+               //      | { kind:'time', v, unit, per:'h'|'0.5h' }。unit は 'bb' | 'pt'（点数）
    history:      [{ day:'YYYY-MM-DD', playerId, at }],  // 同じ日・同じ人は1件
    me:    { name, stats, appNames },   // 自分（計測卓で自分も数える。stats はプレイヤーと同じ形。appNames はプレイヤーと同じ）
    table: 計測卓の状態（js/track.js の newTable() を参照。営業日が変わったら作り直す） | null
@@ -97,6 +101,7 @@ export function defaultState() {
     tags: [],
     rates: [{ id: 'r_default', sb: 100, bb: 200, ante: 0 }],
     defaultRateId: 'r_default',
+    rakeSets: [],
     history: [],
     me: { name: '自分', stats: {}, appNames: [] },
     table: null,
@@ -207,6 +212,7 @@ export function migrate(raw) {
   if (!s.rates?.length) { s.rates = d.rates; s.defaultRateId = d.defaultRateId; }
   if (!s.rates.some((r) => r.id === s.defaultRateId)) s.defaultRateId = s.rates[0].id;
   ensureReg(s); // v51：所属の REG（古いデータ・バックアップにもなければ足す）
+  s.rakeSets = cleanRakeSets(s.rakeSets, s.affiliations); // v52：店舗・レート・レーキの組
   return s;
 }
 
@@ -312,6 +318,48 @@ export function useRate(r) {
   state.defaultRateId = r.id;
   commit();
 }
+
+// ---------- 店舗・レート・レーキの組（v52〜） ----------
+const num = (v) => (v === '' || v == null ? NaN : Number(v));
+const posNum = (v) => { const n = num(v); return Number.isFinite(n) && n > 0 ? n : null; };
+const UNITS = ['bb', 'pt'];
+/** 額と単位（{ v, unit }）を整える。額がなければ null */
+function cleanAmt(o) {
+  const v = posNum(o?.v);
+  return v == null ? null : { v, unit: UNITS.includes(o.unit) ? o.unit : 'bb' };
+}
+/** レーキを整える。中身がなければ null（未入力） */
+export function cleanRake(r) {
+  if (!r || typeof r !== 'object') return null;
+  if (r.kind === 'pct') {
+    const pct = posNum(r.pct);
+    if (pct == null) return null;
+    const round = cleanAmt(r.round);
+    return { kind: 'pct', pct, cap: cleanAmt(r.cap), round: round ? { dir: r.round.dir === 'down' ? 'down' : 'up', ...round } : null };
+  }
+  if (r.kind === 'time') {
+    const a = cleanAmt(r);
+    return a ? { kind: 'time', ...a, per: r.per === '0.5h' ? '0.5h' : 'h' } : null;
+  }
+  return null;
+}
+/** 組の一覧を整える（店舗の所属がない・REG・レートが壊れているものは除く） */
+function cleanRakeSets(list, affs) {
+  const ok = new Set((affs || []).filter((a) => a && !isRegAff(a)).map((a) => a.id));
+  const out = [];
+  for (const e of Array.isArray(list) ? list : []) {
+    if (!e || typeof e !== 'object' || !ok.has(e.affId)) continue;
+    const bb = posNum(e.rate?.bb);
+    if (bb == null) continue;
+    out.push({ id: typeof e.id === 'string' && e.id ? e.id : uid('k'), affId: e.affId,
+      rate: { sb: Number(e.rate.sb) || 0, bb, ante: Number(e.rate.ante) || 0 }, rake: cleanRake(e.rake) });
+  }
+  return out;
+}
+/** 組を探す */
+export const findRakeSet = (id) => (id ? state.rakeSets.find((e) => e.id === id) || null : null);
+/** 店舗として選べる所属か（ある・REG 以外） */
+export const shopAff = (id) => { const a = state.affiliations.find((x) => x.id === id); return a && !isRegAff(a) ? a : null; };
 
 export const affName = (id) => state.affiliations.find((a) => a.id === id)?.name ?? '';
 export const tagName = (id) => state.tags.find((t) => t.id === id)?.name ?? '';
