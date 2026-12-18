@@ -994,3 +994,18 @@ label.sys-row:active { background: var(--surface2); }
 .hl-l1 span { overflow: hidden; text-overflow: ellipsis; }
 .hl-l2 { display: block; min-width: 0; color: #aab4c3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hl-free { width: 100%; padding: 10px; border: 1px dashed #5a6678; border-radius: 8px; background: none; color: #7fe0cf; font: inherit; font-size: .92rem; }
+
+/* HH 自動入力：画面の上のボードの帯（いつでもフロップ・ターン・リバーを入れられる。v48〜） */
+.auto-boardbar { display: flex; gap: 6px; padding: 6px 10px; background: var(--surface); border-bottom: 1px solid var(--line); flex: none; }
+.ab-st { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--muted, #aab4c3); font: inherit; }
+.ab-st:first-child { flex: 1.6; } .ab-st { flex: 1; justify-content: center; }
+.ab-st small { font-size: 10.5px; font-weight: 700; }
+.ab-st.has { border-color: #5a6678; background: #1b212a; }
+.ab-st:disabled { opacity: .4; }
+.ab-st .hand { display: inline-flex; gap: 2px; }
+
+/* ランク不明のカード（v49〜）：完全に不明＝明るい灰色に黒の ?（♠ の濃い灰色と明るさで見分ける）、スートだけ分かる＝スートの色に ? */
+.pc.s-u, .cp-card.s-u { background: #b9c0ca; color: #14181e; }
+.cp-unk { display: grid; grid-template-columns: repeat(13, 1fr); gap: 3px; margin-top: 8px; align-items: center; }
+.cp-slot { padding: 0; border: 0; background: none; font: inherit; line-height: 0; }
+.cp-hint { display: block; margin-top: 6px; }

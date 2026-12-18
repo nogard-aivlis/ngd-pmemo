@@ -8,8 +8,9 @@ import { hhLineHTML, sortPositions, ACTION_TOKENS, NOTE_TOKENS, DIGIT_TOKENS, sa
 import { openRateForm } from './hhEditor.js';
 import { hasSame } from '../dedup.js';
 import { orderInfo, seatList, preflopPot, runHand, actionString } from '../hhEngine.js';
-import { RANKS, SUITS, cardHTML, sortBoard, sortCards } from '../cards.js';
+import { RANKS, SUITS, cardHTML, sortBoard, sortCards, isUnknown, unknownRowHTML } from '../cards.js';
 import { numpadHTML, numpadPress } from '../numpad.js';
+import { openCardPicker } from './cardPicker.js';
 import { infoButtonHTML } from './info.js';
 import { ensureTable, layout, whoOf, handParts, handSummary, prevOpenAmount, hhPos, postflopRank, myLabel } from '../track.js';
 
@@ -298,42 +299,26 @@ export function openHHAuto({ playerId, table = false, hand = null } = {}) {
           ${numpadHTML()}`;
       },
       ok: () => num(d.open) > 0,
-      next: () => 'board0',
+      next: () => nextScreen(-1),
     },
   };
 
-  // ---------- ボード ----------
-  const boardScreen = (k) => ({
-    q: `${STREET[k]}のボード`,
-    sub: () => (k === 0 ? '3枚選んでください' : '1枚選んでください') + (runout(k) ? '（オールインのため、わからなければ選ばずに次へ）' : ''),
-    body: () => boardPicker(k),
-    ok: () => boardDone(k) || runout(k),
-    next: () => {
-      if (!boardDone(k)) { for (let i = BOARD_RANGE[k][0]; i < 5; i++) d.board[i] = null; return 'final'; } // 選ばずに進んだらボードはここまで
-      const r = engine();
-      if (r.handOver) return 'final';
-      if (r.toAct != null && r.street === k) return `act${k}`;
-      return k < 2 ? `board${k + 1}` : 'final';
-    },
-  });
-  const boardDone = (k) => d.board.slice(BOARD_RANGE[k][0], BOARD_RANGE[k][1]).filter(Boolean).length === BOARD_RANGE[k][1] - BOARD_RANGE[k][0];
-  // このストリートでアクションできる人が2人未満（オールインで決着）
-  const runout = (k) => { const st = engine().streets[k]; return !!(st && st.skipped); };
-  const boardPicker = (k) => {
-    const [from, to] = BOARD_RANGE[k];
-    const mine = d.board.slice(from, to);
-    const used = new Set(d.board.filter((c, i) => c && (i < from || i >= to)));
-    const shown = d.board.slice(0, from).filter(Boolean);
-    const grid = SUITS.map((s) => RANKS.map((r) => {
-      const c = r + s;
-      const st = mine.includes(c) ? 'on' : used.has(c) ? 'off' : '';
-      return `<button class="cp-card s-${s} ${st}" data-act="card" data-k="${k}" data-c="${c}" ${st === 'off' ? 'disabled' : ''}><b>${r}</b><i>${SYM[s]}</i></button>`;
-    }).join('')).join('');
-    return `
-      <div class="act-board">${shown.length ? `<span class="hand">${sortBoard(shown).map((c) => cardHTML(c)).join('')}</span>` : ''}
-        <span class="hand">${Array.from({ length: to - from }, (_, i) => cardHTML(mine[i], 'lg')).join('')}</span></div>
-      <div class="cp-grid auto-cards">${grid}</div>`;
+  // ---------- ボード（v48〜：画面の上の帯でいつでも入れる。フロップ・ターン・リバーを別々に） ----------
+  /** ストリートを終えた後の画面：次のストリートにアクションする人がいればそのアクション、いなければ確認画面（k=-1 はプリフロップの後） */
+  const nextScreen = (k) => {
+    const r = engine();
+    if (r.handOver || r.toAct == null || r.street <= k) return 'final';
+    return `act${r.street}`;
   };
+  /** 帯のボードに使えないカード（ハンドに入れたカード） */
+  const handCards = () => (table ? Object.values(tk.per).flatMap((x) => x.cards || []) : d.cards);
+  const boardBarHTML = () => BOARD_RANGE.map(([from, to], k) => {
+    const cs = d.board.slice(from, to);
+    const can = k === 0 || d.board.slice(0, from).every(Boolean); // ターンはフロップ3枚の後、リバーはターンの後
+    const shown = k === 0 ? [...sortBoard(cs.filter(Boolean)), ...cs.filter((c) => !c)] : cs;
+    return `<button class="ab-st ${cs.some(Boolean) ? 'has' : ''}" data-act="bbar" data-k="${k}" ${can ? '' : 'disabled'} aria-label="${STREET[k]}のボード">
+      <small>${STREET[k]}</small><span class="hand">${shown.map((c) => cardHTML(c)).join('')}</span></button>`;
+  }).join('');
 
   // ---------- アクション ----------
   const actScreen = (k) => ({
@@ -355,7 +340,6 @@ export function openHHAuto({ playerId, table = false, hand = null } = {}) {
         ${esc(s.pos)}${table ? `<small class="seat-name">${esc([...s.name].slice(0, 4).join(''))}</small>` : ''}${r.allIn[i] ? '<em class="seat-ai">AI</em>' : ''}
         ${st.committed[i] ? `<span class="seat-amt">${st.committed[i]}</span>` : ''}
       </span>`).join('');
-    const board = sortBoard(d.board.slice(0, BOARD_RANGE[k][1]).filter(Boolean));
     const log = actionString(r.streets);
     let controls;
     if (ui.mode) {
@@ -388,7 +372,7 @@ export function openHHAuto({ playerId, table = false, hand = null } = {}) {
         </div>`;
     }
     return `
-      <div class="act-board"><span class="hand">${board.map((c) => cardHTML(c)).join('')}</span><span class="act-pot">ポット <b>${r.potNow}</b></span></div>
+      <div class="act-board"><span class="act-pot">ポット <b>${r.potNow}</b></span></div>
       <div class="seat-row act-seats">${seatChips}</div>
       <div class="act-who"><b>${seatName(me)}</b> のアクション${o.facing ? `<small>コール額 ${o.toCall}（${o.currentBet} に対して）</small>` : ''}</div>
       ${controls}
@@ -414,7 +398,7 @@ export function openHHAuto({ playerId, table = false, hand = null } = {}) {
     const t = st.tokens[st.tokens.length - 1];
     return t ? `= ${t.tok}` : '';
   };
-  for (let k = 0; k < 3; k++) { screens[`board${k}`] = boardScreen(k); screens[`act${k}`] = actScreen(k); }
+  for (let k = 0; k < 3; k++) screens[`act${k}`] = actScreen(k);
   // ---------- 最終画面：ハンド・出力の確認・備考 ----------
   const entry = () => ({
     situation: d.situation,
@@ -450,8 +434,9 @@ export function openHHAuto({ playerId, table = false, hand = null } = {}) {
       const st = cards.includes(c) ? 'on' : used.has(c) ? 'off' : '';
       return `<button class="cp-card s-${s} ${st}" data-act="hand" data-c="${c}" ${st === 'off' ? 'disabled' : ''}><b>${r}</b><i>${SYM[s]}</i></button>`;
     }).join('')).join('');
-    return `<div class="act-board"><span class="hand">${[0, 1].map((i) => cardHTML(sortCards(cards)[i], 'lg')).join('')}</span><span class="hint">0〜2枚（わからなければ空のままでOK）</span></div>
-      <div class="cp-grid auto-cards">${grid}</div>`;
+    const sorted = sortCards(cards);
+    return `<div class="act-board"><span class="hand">${[0, 1].map((i) => (sorted[i] ? `<button type="button" class="cp-slot" data-act="hand-rm" data-c="${sorted[i]}" aria-label="外す">${cardHTML(sorted[i], 'lg')}</button>` : cardHTML(null, 'lg'))).join('')}</span><span class="hint">0〜2枚（わからなければ空のままでOK。押すと外す）</span></div>
+      <div class="cp-grid auto-cards">${grid}</div>${unknownRowHTML(cards, 'data-act="hand"')}`;
   };
   screens.final = {
     q: 'ハンドと確認',
@@ -552,9 +537,32 @@ export function openHHAuto({ playerId, table = false, hand = null } = {}) {
           <button class="auto-nav auto-quit" data-act="quit" aria-label="入力を破棄して終了"><span>破棄</span>${icon.close}</button>
         </header>
         <div class="auto-summary" id="auto-summary"></div>
+        <div class="auto-boardbar" id="auto-board"></div>
         <div class="page-body scroll"><div class="auto-inner" id="auto-body"></div></div>`;
       const body = el.querySelector('#auto-body');
       const summary = el.querySelector('#auto-summary');
+      const bbar = el.querySelector('#auto-board');
+      const paintBoard = () => { bbar.innerHTML = boardBarHTML(); };
+      // 帯のボードを押す：そのストリートのカードを選ぶ（フロップは3枚、ターン・リバーは1枚。空にもできる）
+      bbar.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-act="bbar"]');
+        if (!b || b.disabled) return;
+        const k = Number(b.dataset.k);
+        const [from, to] = BOARD_RANGE[k];
+        const others = d.board.filter((c, i) => c && (i < from || i >= to));
+        openCardPicker({
+          title: `${STREET[k]}のボード`, min: to - from, max: to - from, autoClose: true,
+          selected: d.board.slice(from, to).filter(Boolean), disabled: [...others, ...handCards()],
+          onDone: (cards) => {
+            for (let i = from; i < to; i++) d.board[i] = cards[i - from] || null;
+            // フロップが3枚そろっていなければターン・リバーも、ターンがなければリバーも消す（HH のボードがずれないように）
+            if (!d.board.slice(0, 3).every(Boolean)) d.board.fill(null, 3);
+            if (!d.board[3]) d.board[4] = null;
+            paintBoard();
+            if (cur() === 'final') draw(); // 確認画面の HH の表示を作り直す
+          },
+        });
+      });
 
       const summaryText = () => {
         const out = [];
@@ -587,6 +595,7 @@ export function openHHAuto({ playerId, table = false, hand = null } = {}) {
           ${s.body()}
 `;
         summary.textContent = summaryText();
+        paintBoard();
         el.querySelector('[data-act="back"]').disabled = stack.length <= 1;
         el.querySelector('.page-body').scrollTop = 0;
       };
@@ -618,12 +627,8 @@ export function openHHAuto({ playerId, table = false, hand = null } = {}) {
         const r = engine();
         if (r.handOver) { stack.push('final'); draw(); return; }
         if (r.toAct != null && r.street === k) { draw(); return; } // 同じストリートの次の人
-        // オールインで、この先アクションできる人が2人未満 → 以降のボードは入力せず確認画面へ
-        if (k < 2 && r.streets[k + 1] && r.streets[k + 1].skipped) {
-          for (let i = BOARD_RANGE[k + 1][0]; i < 5; i++) d.board[i] = null;
-          stack.push('final'); draw(); return;
-        }
-        stack.push(k < 2 ? `board${k + 1}` : 'final');
+        // 次のストリートのアクションへ（オールインで決着したら確認画面へ。ボードは上の帯でいつでも入れられる）
+        stack.push(nextScreen(k));
         draw();
       };
       const addEvent = (e) => { const k = engine().street; d.events.push({ street: k, ...e }); afterEvent(k); };
@@ -749,15 +754,6 @@ export function openHHAuto({ playerId, table = false, hand = null } = {}) {
             if (r) { d.rate = { sb: r.sb, bb: r.bb, ante: r.ante }; useRate(r); }
             break;
           }
-          case 'card': {
-            const k = Number(b.dataset.k);
-            const [from, to] = BOARD_RANGE[k];
-            const mine = d.board.slice(from, to).filter(Boolean);
-            const c = b.dataset.c;
-            const next = mine.includes(c) ? mine.filter((x) => x !== c) : mine.length < to - from ? [...mine, c] : to - from === 1 ? [c] : mine;
-            for (let i = from; i < to; i++) d.board[i] = next[i - from] || null;
-            break;
-          }
           case 'do': { // check / call / fold：押したらすぐ次へ
             const a = b.dataset.a;
             addEvent({ a, ai: a === 'c' ? ui.ai : false });
@@ -780,8 +776,15 @@ export function openHHAuto({ playerId, table = false, hand = null } = {}) {
             return;
           case 'hand': {
             const c = b.dataset.c;
-            const pick = (cs) => (cs.includes(c) ? cs.filter((x) => x !== c) : cs.length < 2 ? [...cs, c] : [cs[1], c]);
+            // ランク不明は押すたびに足す（2枚あれば古い方と入れ替え）
+            const pick = (cs) => (!isUnknown(c) && cs.includes(c) ? cs.filter((x) => x !== c) : cs.length < 2 ? [...cs, c] : [cs[1], c]);
             if (table) { const p = curPart(); if (p) perOf(p.key).cards = pick(perOf(p.key).cards); } else d.cards = pick(d.cards);
+            break;
+          }
+          case 'hand-rm': { // 選んだハンドのカードを押して外す
+            const c = b.dataset.c;
+            const rm = (cs) => { const i = cs.indexOf(c); return i < 0 ? cs : cs.filter((_, j) => j !== i); };
+            if (table) { const p = curPart(); if (p) perOf(p.key).cards = rm(perOf(p.key).cards); } else d.cards = rm(d.cards);
             break;
           }
           case 'tk-tab': tk.tab = v; break;

@@ -1,5 +1,5 @@
 // 52枚のカード選択シート
-import { RANKS, SUITS, cardHTML } from '../cards.js';
+import { RANKS, SUITS, cardHTML, isUnknown, unknownRowHTML } from '../cards.js';
 import { openSheet, toast } from '../ui.js';
 
 const SYM = { s: '♠︎', h: '♥︎', d: '♦︎', c: '♣︎' };
@@ -27,7 +27,8 @@ export function openCardPicker({ title, min = 0, max = 2, selected = [], disable
         close();
       };
       const draw = () => {
-        const slots = Array.from({ length: max }, (_, i) => cardHTML(sel[i], 'lg')).join('');
+        // 選んだカード：押すと外す（ランク不明のカードはここで外す）
+        const slots = Array.from({ length: max }, (_, i) => (sel[i] ? `<button type="button" class="cp-slot" data-slot="${i}" aria-label="外す">${cardHTML(sel[i], 'lg')}</button>` : cardHTML(null, 'lg'))).join('');
         const grid = SUITS.map((s) => RANKS.map((r) => {
           const c = r + s;
           const idx = sel.indexOf(c);
@@ -44,6 +45,8 @@ export function openCardPicker({ title, min = 0, max = 2, selected = [], disable
           </div>
           <div class="cp-slots">${slots}</div>
           <div class="cp-grid">${grid}</div>
+          ${unknownRowHTML(sel)}
+          <small class="hint cp-hint">上の選んだカードを押すと外せます</small>
           <div class="cp-btns">
             <button class="btn" data-act="clear">クリア</button>
             <button class="btn btn-primary" data-act="done">完了</button>
@@ -51,10 +54,12 @@ export function openCardPicker({ title, min = 0, max = 2, selected = [], disable
       };
       draw();
       el.addEventListener('click', (e) => {
+        const slot = e.target.closest('[data-slot]');
+        if (slot) { sel.splice(Number(slot.dataset.slot), 1); draw(); return; }
         const card = e.target.closest('[data-c]');
         if (card) {
           const c = card.dataset.c;
-          const i = sel.indexOf(c);
+          const i = isUnknown(c) ? -1 : sel.indexOf(c); // ランク不明は押すたびに足す
           if (i >= 0) sel.splice(i, 1);
           else if (sel.length < max) sel.push(c);
           else if (max <= 2) { sel.shift(); sel.push(c); } // ハンドは古い方を入れ替え
