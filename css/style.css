@@ -1132,3 +1132,32 @@ label.sys-row:active { background: var(--surface2); }
 .tk-m-cards { display: inline-flex; gap: 3px; margin-left: 10px; vertical-align: middle; padding: 2px; border-radius: 6px; }
 .tk-m-cards .pc { min-width: 22px; height: 30px; }
 .tk-m-cards:active { transform: scale(.95); }
+/* 計測卓：卓の数字の一覧を表に（列をそろえる。v56〜） */
+.tk-dl-wrap { border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; }
+.tk-dl-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.tk-dl-table th, .tk-dl-table td { padding: 8px 6px; text-align: right; white-space: nowrap; border-top: 1px solid var(--line); }
+.tk-dl-table thead th { border-top: 0; font-size: 11px; font-weight: 600; color: var(--muted); background: #2a313c; }
+.tk-dl-table tbody td { font-weight: 700; }
+.tk-dl-table tbody tr:nth-child(even) { background: #ffffff08; }
+.tk-dl-table .tk-dl-no { width: 1%; text-align: center; color: var(--muted); font-weight: 600; padding-left: 10px; }
+.tk-dl-table .tk-dl-name { text-align: left; max-width: 9em; overflow: hidden; text-overflow: ellipsis; }
+.tk-dl-table td.tk-dl-name small { display: block; margin-left: 0; font-size: 10px; font-weight: 400; color: var(--muted); }
+.tk-dl-table .tk-dl-h { color: var(--muted); font-weight: 600; padding-right: 10px; }
+.tk-dl-table th:last-child { padding-right: 10px; }
+.tk-dl-table tr.is-away td { color: var(--muted); }
+.tk-dl-wrap + .tk-m-hint { display: block; margin-top: 8px; }
+
+/* v57 卓の数字の一覧：列の区切りの縦線（ユーザー指定） */
+.tk-dl-table th + th, .tk-dl-table td + td { border-left: 1px solid var(--line); }
+.tk-dl-table thead th + th { border-left-color: #3d4654; } /* 見出しの帯の上でも見えるように少し明るく */
+
+/* v57 席のメニュー：分割の例（サイズ・記録の数・ハンド） */
+.tk-sp { display: grid; gap: 6px; margin: 0 0 10px; }
+.tk-sp-item { border: 1px solid #5a6678; border-radius: 8px; overflow: hidden; }
+.tk-sp-h { display: flex; align-items: center; gap: 6px; padding: 4px 8px; background: #2a313c; font-size: 12px; font-weight: 700; }
+.tk-sp-h i { width: 15px; height: 15px; border-radius: 50%; font-style: normal; font-weight: 800; font-size: 10px; line-height: 15px; text-align: center; color: #fff; flex: none; }
+.tk-sp-g { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-top: 1px solid var(--line); }
+.tk-sp-g > b { min-width: 28px; font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
+.tk-sp-g > em { width: 8px; margin-right: -4px; font-style: normal; font-size: 11px; color: var(--muted); text-align: right; } /* SB の s */
+.tk-sp-hands { display: flex; flex-wrap: wrap; gap: 3px 5px; min-width: 0; }
+.tk-sp-hands small { font-size: 11px; color: var(--muted); }

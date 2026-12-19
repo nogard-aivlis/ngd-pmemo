@@ -1,7 +1,7 @@
 // 計測卓：席・ボタン・プリフロップの最初のアクションから VPIP / PFR / 3bet を数える
 // 画面は views/table.js。ここは計算と卓の操作、計測の表示用の文字・表（commit は呼ぶ側で行う）
 import { state, businessDay, findPlayer, cleanAppNames, uid, useRate, seatOk, POSITIONS, findRakeSet, shopAff, isRegAff, tbSide } from './store.js';
-import { esc, fmtRatio, rateLabel } from './format.js';
+import { esc, fmtRatio, rateLabel, groupRFI } from './format.js';
 import { hasSame } from './dedup.js';
 
 export const UNDO_MAX = 5;
@@ -789,39 +789,66 @@ export function statsTableHTML(stats) {
 /**
  * 分割マーカー（v55〜。ユーザー指定）：計測卓の席の上に出す印
  *  - R：RFI で、同じレート・同じポジションにサイズが2種類以上（リンプも1つのサイズ。iso は除く。店舗は見ない）
- *  - I / O / B：3bet で、同じレート・同じ位置関係（IP・OOP・bvb）に倍率が2種類以上
+ *  - I / O / B：3bet で、同じレート・同じ位置関係（IP・OOP・bvb）に倍率が2種類以上（スクイーズ＝cc が1以上は除く。v57〜 ユーザー指定）
  * 倍率は小数1桁で比べる（簡易表示と同じ）。戻り値は ['R', 'I', 'O', 'B'] のうち当てはまるもの（この順）
  * rate を渡すと、そのレートの記録だけで判定する（計測卓は今の卓のレート。ユーザー指定）
  */
 export function splitMarks(p, rate = null) {
+  const out = [];
+  for (const d of splitDetail(p, rate)) if (!out.includes(d.mark)) out.push(d.mark);
+  return out;
+}
+
+/**
+ * 分割の中身（v57〜。ユーザー指定：席のメニューで分割の例を見る）：splitMarks と同じ判定で、分かれているものだけ
+ *  - R：どれか1つのポジションで分かれていれば、そのレートの RFI 全部をポジションで分けずにサイズごとに（簡易表示と同じ groupRFI。L・SB は s。iso は除く）
+ *  - I / O / B：その位置関係の 3bet を倍率ごとに
+ * 戻り値 [{ mark:'R'|'I'|'O'|'B', label:'RFI' | '3bet IP'（レートを渡さないときはレートも付ける）,
+ *          groups:[{ size:'2.5'|'L', mark:'s'|'', hands:[['As','Kd'], …] }] }]（R、続けて I・O・B。groups は小さい順で L が先頭）
+ */
+export function splitDetail(p, rate = null) {
   if (!p) return [];
   const rk = (r) => `${Number(r?.sb) || 0}-${Number(r?.bb) || 0}-${Number(r?.ante) || 0}`;
   const only = rate ? rk(rate) : null;
   const atRate = (list) => (only ? (list || []).filter((e) => rk(e.rate) === only) : (list || []));
   const r1 = (x) => (Number.isFinite(x) && x > 0 ? fmtRatio(x) : null);
-  const multi = (list, key, size) => {
+  // key ごとに size でまとめ、size が2種類以上の key だけ返す
+  const split = (list, key, size) => {
     const m = new Map();
     for (const e of list) {
       const k = key(e), v = size(e);
       if (k == null || v == null) continue;
-      if (!m.has(k)) m.set(k, new Set());
-      m.get(k).add(v);
+      if (!m.has(k)) m.set(k, { e, g: new Map() });
+      const g = m.get(k).g;
+      if (!g.has(v)) g.set(v, { size: v, mark: '', hands: [] });
+      if (e.cards?.length) g.get(v).hands.push(e.cards);
     }
-    return [...m.values()].some((x) => x.size > 1);
+    const num = (x) => (x.size === 'L' ? -1 : Number(x.size));
+    return [...m.values()].filter((x) => x.g.size > 1).map((x) => ({ e: x.e, groups: [...x.g.values()].sort((a, b) => num(a) - num(b)) }));
   };
+  const rl = (e) => (only ? '' : ` ${rateLabel(e.rate || {})}`);
   const out = [];
-  if (multi(atRate(p.rfi).filter((e) => !e.iso), (e) => (e.position ? `${rk(e.rate)}|${e.position}` : null),
-    (e) => (e.limp ? 'L' : r1(Number(e.amount) / Number(e.rate?.bb))))) out.push('R');
+  const rfiSize = (e) => (e.limp ? 'L' : r1(Number(e.amount) / Number(e.rate?.bb)));
+  const rfis = atRate(p.rfi).filter((e) => !e.iso && rfiSize(e) != null);
+  const done = new Set();
+  split(rfis, (e) => (e.position ? `${rk(e.rate)}|${e.position}` : null), rfiSize).forEach((x) => {
+    const k = rk(x.e.rate);
+    if (done.has(k)) return;
+    done.add(k);
+    const groups = groupRFI(rfis.filter((e) => rk(e.rate) === k)).map((g) => ({ size: g.label, mark: g.mark || '', hands: g.hands }));
+    out.push({ mark: 'R', label: `RFI${rl(x.e)}`, groups });
+  });
   for (const [side, ch] of [['IP', 'I'], ['OOP', 'O'], ['bvb', 'B']]) {
-    if (multi(atRate(p.threebet).filter((e) => tbSide(e) === side), (e) => rk(e.rate), (e) => r1(Number(e.amount) / Number(e.openAmount)))) out.push(ch);
+    split(atRate(p.threebet).filter((e) => !(Number(e.cc) > 0) && tbSide(e) === side), (e) => rk(e.rate), (e) => r1(Number(e.amount) / Number(e.openAmount)))
+      .forEach((x) => out.push({ mark: ch, label: `3bet ${side}${rl(x.e)}`, groups: x.groups }));
   }
   return out;
 }
 
 /**
  * 卓の数字の一覧（v56〜。ユーザー指定）：卓のデータ表示のシートとコピーで共通
- * head：日付 時刻 店舗 レート。rows：1人1件 { seat, name, away, stats:'28/20/9/50' | null, hands }
- * 自分・所属に REG がある人は入れない。一時離席の人は入れる。ポジションは入れない（ユーザー指定）
+ * head：日付 時刻 店舗 レート。rows：1人1件 { seat, name, away, stats:'28/20/9/50' | null, hands, vals:['28','20','9','50'] }
+ * 自分・所属に REG がある人は入れない。一時離席の人もほかの人と同じ形で入れる（v57〜）。ポジションは入れない（ユーザー指定）
  */
 export function tableStatRows(t, now = new Date()) {
   const sh = tableShop(t), r = tableRate(t);
@@ -840,7 +867,8 @@ export function tableStatRows(t, now = new Date()) {
       name = a?.name || '名前なし'; stats = a?.stats;
     }
     const st = statRates(stats || {});
-    rows.push({ seat: i, name, away: !!s.away, stats: st.hands ? `${f(st.vpip)}/${f(st.pfr)}/${f(st.tb)}/${f(st.ft3)}` : null, hands: st.hands });
+    rows.push({ seat: i, name, away: !!s.away, stats: st.hands ? `${f(st.vpip)}/${f(st.pfr)}/${f(st.tb)}/${f(st.ft3)}` : null, hands: st.hands,
+      vals: [st.vpip, st.pfr, st.tb, st.ft3].map(f) }); // vals：一覧の表の列（v56〜）
   });
   return { head, rows };
 }
@@ -851,7 +879,7 @@ export function tableStatRows(t, now = new Date()) {
  */
 export function tableCopyText(t, now = new Date()) {
   const { head, rows } = tableStatRows(t, now);
-  const lines = rows.map((x) => `${x.seat + 1}番 ${x.name}${x.away ? '（一時離席）' : ''}：${x.stats ? `${x.stats}（${x.hands}h）` : '-'}`);
+  const lines = rows.map((x) => `${x.seat + 1}番 ${x.name}：${x.stats ? `${x.stats}（${x.hands}h）` : '-'}`);
   return { text: [head, ...lines].join('\n'), n: lines.length };
 }
 

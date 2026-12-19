@@ -2,12 +2,13 @@
 // 計算と卓の操作は js/track.js
 import { state, commit, findPlayer, isSeated, affName, markSize } from '../store.js';
 import { esc, fmtRatio, rateLabel, compareRate, rakeLines } from '../format.js';
-import { cardHTML } from '../cards.js';
+import { cardHTML, comboHandHTML } from '../cards.js';
 import { icon, dealerSVG } from '../icons.js';
 import { openSheet, toast, confirmDialog, pushLayer, dropLayer } from '../ui.js';
-import { splitMarks, ensureTable, layout, actOf, cycleAct, nextHand, undoHand, seatName, UNDO_MAX, sit, sitAnon, leave, setAway, setButton, anonToPlayer, resize, resetTable, statRates, myLabel, isTmp, tmpCount, applyScan, raiseFlow, tableRate, setTableRate, currentHand, handSummary, myName, tableShop, setTableShop, setTableSet, tableCopyText, tableStatRows, whoOf, findHand, handTargets, cardsConflict, targetLabels, setHandCards } from '../track.js';
+import { splitMarks, splitDetail, ensureTable, layout, actOf, cycleAct, nextHand, undoHand, seatName, UNDO_MAX, sit, sitAnon, leave, setAway, setButton, anonToPlayer, resize, resetTable, statRates, myLabel, isTmp, tmpCount, applyScan, raiseFlow, tableRate, setTableRate, currentHand, handSummary, myName, tableShop, setTableShop, setTableSet, tableCopyText, tableStatRows, whoOf, findHand, handTargets, cardsConflict, targetLabels, setHandCards } from '../track.js';
 import { openCardPicker } from './cardPicker.js';
 import { infoButtonHTML } from './info.js';
+import { seatImageBlob } from '../seatImage.js';
 import { openEditor } from './editor.js';
 import { openRangeList } from './rangeList.js';
 import { openHHAuto, hhHeld, resumeHH } from './hhAuto.js';
@@ -108,7 +109,7 @@ export function closeTable() { closeCurrent?.(); }
 /**
  * 一覧から1つ選ぶシート。rows：[{ v, label, sub?, cls? } | { sep: '見出し' }]。選んだら onPick(v)
  */
-function pickSheet({ title, sub = '', head = '', hint = '', rows, onPick, onTitle = null, onEdit = null, onRange = null, onCards = null }) {
+function pickSheet({ title, sub = '', head = '', hint = '', rows, onPick, onTitle = null, onEdit = null, onRange = null, onCards = null, onImage = null }) {
   openSheet({
     cls: 'tk-side',
     render(el, close) {
@@ -116,8 +117,9 @@ function pickSheet({ title, sub = '', head = '', hint = '', rows, onPick, onTitl
       const name = (onTitle ? `<button class="tk-m-name" data-act="title" aria-label="${esc(title)} の詳細を見る">${esc(title)}${icon.chevron}</button>` : esc(title))
         // 名前の右：ハンドを記録の欄（v56〜。ユーザー指定）
         + (onCards ? `<button class="tk-m-cards" data-act="t-cards" aria-label="ハンドを記録">${cardHTML(null)}${cardHTML(null)}</button>` : '');
-      // 右上：レンジ表・編集（v56〜。プレイヤーだけ）
-      const tools = onEdit || onRange ? `<div class="tk-m-tools">
+      // 右上：画像で保存（v57〜）・レンジ表・編集（v56〜。プレイヤーだけ）
+      const tools = onEdit || onRange || onImage ? `<div class="tk-m-tools">
+          ${onImage ? `<button class="tk-m-tool" data-act="t-image" aria-label="画像で保存">${icon.image}</button>` : ''}
           ${onRange ? `<button class="tk-m-tool" data-act="t-range" aria-label="レンジ表">${icon.range}</button>` : ''}
           ${onEdit ? `<button class="tk-m-tool" data-act="t-edit" aria-label="編集">${icon.pen}</button>` : ''}</div>` : '';
       el.innerHTML = `
@@ -135,6 +137,7 @@ function pickSheet({ title, sub = '', head = '', hint = '', rows, onPick, onTitl
         if (e.target.closest('[data-act="close"]')) { close(); return; }
         if (e.target.closest('[data-act="title"]')) { onTitle?.(); return; }
         if (e.target.closest('[data-act="t-range"]')) { onRange?.(); return; }
+        if (e.target.closest('[data-act="t-image"]')) { onImage?.(); return; } // メニューは開いたまま
         if (e.target.closest('[data-act="t-cards"]')) { close(); onCards?.(); return; }
         if (e.target.closest('[data-act="t-edit"]')) { close(); onEdit?.(); return; } // 編集で中身が変わるのでメニューは閉じる
         const b = e.target.closest('[data-v]');
@@ -271,6 +274,63 @@ const profileHead = (s) => {
   const traits = (p.traits || []).filter((x) => x.trim());
   return `${chips ? `<div class="chips tk-m-chips">${chips}</div>` : ''}${traits.length ? `<ul class="traits tk-m-traits">${traits.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}`;
 };
+/** 分割の例（v57〜。ユーザー指定・A 案）：R は RFI 全部（ポジションで分けない）、3bet は IP・OOP・bvb ごとに、サイズとハンド（簡易表示と同じ短い形）。今の卓のレートの記録だけ */
+const splitHead = (t, s) => {
+  if (s?.kind !== 'player') return '';
+  const d = splitDetail(findPlayer(s.id), tableRate(t));
+  if (!d.length) return '';
+  return `<div class="tk-sp">${d.map((x) => `<div class="tk-sp-item"><div class="tk-sp-h"><i class="tk-mk-${x.mark}">${x.mark}</i>${esc(x.label)}</div>${x.groups.map((g) => `<div class="tk-sp-g"><em>${esc(g.mark)}</em><b>${esc(g.size)}</b><span class="tk-sp-hands">${g.hands.map((h) => comboHandHTML(h)).join('') || '<small>ハンドなし</small>'}</span></div>`).join('')}</div>`).join('')}</div>`;
+};
+/**
+ * 席のメニューの情報を画像にする（v57〜。ユーザー指定）：名前・日時と店舗・レート・所属とタグ・特徴・分割の例・数字。
+ * 共有メニューを開く（写真に保存・Discord など）。使えない端末ではダウンロード（レンジ表の画像と同じ）
+ */
+async function shareSeatImage(t, s) {
+  const p = findPlayer(s.id);
+  if (!p) return;
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const r = tableRate(t), sh = tableShop(t);
+  const st = statRates(p.stats || {});
+  const f = (x) => (x == null ? '-' : String(x));
+  const frac = (a, b) => (b ? `${a}/${b}` : '-');
+  let blob = null;
+  try {
+    blob = await seatImageBlob({
+      name: p.name,
+      when: `${now.getMonth() + 1}/${now.getDate()} ${now.getHours()}:${pad(now.getMinutes())}`,
+      where: [sh?.aff.name, r ? rateLabel(r) : null].filter(Boolean).join(' '),
+      chips: [
+        ...p.affiliationIds.map((id) => ({ text: affName(id), aff: true })),
+        ...state.tags.filter((tg) => p.tagIds.includes(tg.id)).map((tg) => ({ text: tg.name, aff: false })),
+      ],
+      traits: (p.traits || []).filter((x) => x.trim()),
+      splits: splitDetail(p, r),
+      stats: [
+        { v: f(st.vpip), frac: frac(st.v, st.h), label: 'VPIP' }, { v: f(st.pfr), frac: frac(st.p, st.h), label: 'PFR' },
+        { v: f(st.tb), frac: frac(st.t, st.to), label: '3bet' }, { v: f(st.ft3), frac: frac(st.ff, st.fo), label: 'Ft3' },
+        { v: String(st.hands), frac: '', label: 'ハンド' },
+      ],
+    });
+  } catch { blob = null; }
+  if (!blob) { toast('画像を作れませんでした'); return; }
+  const fname = `player_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}.png`;
+  const file = new File([blob], fname, { type: 'image/png' });
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: p.name });
+    } catch (err) {
+      if (err?.name !== 'AbortError') toast('共有できませんでした');
+    }
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = fname;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  toast('画像を保存しました');
+}
 const statsOfSeat = (t, s) => (s.kind === 'me' ? state.me.stats : s.kind === 'anon' ? t.anons[s.aid]?.stats : findPlayer(s.id)?.stats) || {};
 const fullName = (s) => {
   if (s.kind === 'me') return myLabel();
@@ -640,11 +700,14 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
             const { head, rows } = tableStatRows(t);
             el2.innerHTML = `<div class="sheet-grip"></div>
               <h2 class="sheet-title">卓の数字<small class="tk-m-sub">${esc(head)}</small></h2>
-              ${rows.length ? `<div class="tk-dl-list">${rows.map((x) => `<div class="tk-dl-row${x.away ? ' is-away' : ''}">
-                  <b class="tk-dl-no">${x.seat + 1}番</b>
-                  <span class="tk-dl-name">${esc(x.name)}${x.away ? '<small>一時離席</small>' : ''}</span>
-                  <span class="tk-dl-st">${x.stats ? `${esc(x.stats)}<small>（${x.hands}h）</small>` : '-'}</span></div>`).join('')}</div>
-                <small class="hint tk-m-hint">VPIP / PFR / 3bet / Ft3（ハンド数）。自分と REG の人は出しません</small>`
+              ${rows.length ? `<div class="tk-dl-wrap"><table class="tk-dl-table">
+                  <thead><tr><th class="tk-dl-no">席</th><th class="tk-dl-name">名前</th><th>VPIP</th><th>PFR</th><th>3bet</th><th>Ft3</th><th>ハンド</th></tr></thead>
+                  <tbody>${rows.map((x) => `<tr>
+                    <td class="tk-dl-no">${x.seat + 1}</td>
+                    <td class="tk-dl-name">${esc(x.name)}</td>
+                    ${x.hands ? x.vals.map((v) => `<td>${esc(v)}</td>`).join('') + `<td class="tk-dl-h">${x.hands}</td>` : '<td>-</td><td>-</td><td>-</td><td>-</td><td class="tk-dl-h">0</td>'}</tr>`).join('')}</tbody>
+                </table></div>
+                <small class="hint tk-m-hint">数字は %（四捨五入）。「-」はまだ数える機会がない。自分と REG の人は出しません</small>`
               : '<div class="dt-none">表示する人がいません（自分と REG の人は出しません）</div>'}
               <div class="tk-dl-fallback"></div>
               <div class="rk-btns"><button class="btn" data-act="close">閉じる</button>${rows.length ? `<button class="btn btn-primary tk-dl-copy" data-act="copy">${icon.copy}コピー</button>` : ''}</div>`;
@@ -697,7 +760,7 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
         pickSheet({
           title: fullName(s),
           sub: `${i + 1}番${L.labels[i] ? `・${L.labels[i]}` : ''}${s.away ? '・一時離席中' : ''}`,
-          head: profileHead(s) + statsHead(statsOfSeat(t, s)),
+          head: profileHead(s) + splitHead(t, s) + statsHead(statsOfSeat(t, s)),
           rows,
           onPick: (v) => onSeatPick(i, v),
           // プレイヤーは名前から詳細へ（狭い画面は卓の上に見るだけの詳細、広い画面は左に詳細。v56〜）
@@ -705,6 +768,8 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
           // 右上のペンでいつもの編集画面、格子でレンジ表の一覧（v56〜。ユーザー指定）
           onEdit: s.kind === 'player' && findPlayer(s.id) ? () => openEditor({ playerId: s.id, onSaved: () => draw() }) : null,
           onRange: s.kind === 'player' && findPlayer(s.id) ? () => openRangeList({ playerId: s.id }) : null,
+          // 右上の画像のアイコン：このメニューの情報を画像にして共有メニューへ（v57〜。ユーザー指定）
+          onImage: s.kind === 'player' && findPlayer(s.id) ? () => shareSeatImage(t, s) : null,
           // 名前の右のカード欄：ハンドを選んで、そのハンドで自動で作った記録にハンドを入れる（v56〜。プレイヤーと名前なし）
           onCards: s.kind === 'player' || s.kind === 'anon' ? () => recordHand(i) : null,
         });
