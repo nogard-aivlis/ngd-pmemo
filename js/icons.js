@@ -16,6 +16,10 @@ export const icon = {
   // インフォメーション（○の中に i）
   table: svg('<ellipse cx="12" cy="12" rx="6" ry="4.2"/><circle cx="12" cy="4.2" r="1.3"/><circle cx="12" cy="19.8" r="1.3"/><circle cx="3.6" cy="12" r="1.3"/><circle cx="20.4" cy="12" r="1.3"/><circle cx="5.6" cy="6.2" r="1.3"/><circle cx="18.4" cy="6.2" r="1.3"/><circle cx="5.6" cy="17.8" r="1.3"/><circle cx="18.4" cy="17.8" r="1.3"/>'),
   camera: svg('<path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.3l1.5-2.2h5.4L16.2 7h2.3A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="12.8" r="3.4"/>'),
+  // 卓の数字の一覧（行の並んだ表）
+  stats: svg('<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M3.5 14.5h17M9 4.5v15"/>'),
+  // コピー（重なった2枚の紙）
+  copy: svg('<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/>'),
   info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.6" r=".6" fill="currentColor"/>'),
   sliders: svg('<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>'),
   plus: svg('<path d="M12 5v14M5 12h14"/>', 'stroke-width="2.4"'),

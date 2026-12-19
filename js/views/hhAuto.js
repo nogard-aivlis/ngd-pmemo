@@ -12,7 +12,7 @@ import { RANKS, SUITS, cardHTML, sortBoard, sortCards, isUnknown, unknownRowHTML
 import { numpadHTML, numpadPress } from '../numpad.js';
 import { openCardPicker } from './cardPicker.js';
 import { infoButtonHTML } from './info.js';
-import { ensureTable, layout, whoOf, handParts, handSummary, prevOpenAmount, hhPos, postflopRank, myLabel } from '../track.js';
+import { ensureTable, layout, whoOf, handParts, handSummary, prevOpenAmount, hhPos, postflopRank, myLabel, findHand, handTargets, cardsConflict, setHandCards } from '../track.js';
 
 const sameRate = (a, b) => a && b && +a.sb === +b.sb && +a.bb === +b.bb && +a.ante === +b.ante;
 const defaultRate = () => {
@@ -31,11 +31,25 @@ const AUTO_SITS = new Set(['L', 'iso', 'SRP']);
 const ACT_NAME = { r: 'raise', c: 'call', x: 'check', f: 'fold' };
 
 /**
+ * 保留中の HH 入力（計測卓から開いたものだけ。v56〜。ユーザー指定）：画面を開き直す関数。入れた内容は openHHAuto の中に残っている
+ * アプリを閉じると消える（端末には保存しない。AI 判断）
+ */
+let held = null;
+export const hhHeld = () => !!held;
+/** 保留中の HH 入力を続きから開く（なければ false） */
+export function resumeHH() {
+  const open = held;
+  held = null;
+  open?.();
+  return !!open;
+}
+
+/**
  * table=true：計測卓から開く（プレイヤーは決めず、オリジナル1人とコーラー1人以上を卓の人から選ぶ。
  * ポジションとアクション順は卓から決め、保存のときに参加者それぞれの視点の HH にする）
  * hand：計測卓のリストで選んだハンド（「次へ」で残した記録か、入力中のハンド。v47〜）。null なら任意入力
  */
-export function openHHAuto({ playerId, table = false, hand = null } = {}) {
+export function openHHAuto({ playerId, table = false, hand = null, onHeld = null } = {}) {
   const player = table ? null : findPlayer(playerId);
   if (!table && !player) return;
 
@@ -517,10 +531,38 @@ export function openHHAuto({ playerId, table = false, hand = null } = {}) {
     return { added, skipped };
   };
 
+  /**
+   * 計測卓：参加者に入れたハンドを、同じハンドで自動で作った記録（RFI・cc・3bet など）にも入れる（v56〜。ユーザー指定）
+   * リストで選んだハンドだけ（任意入力は卓のハンドと結び付かないので入れない）。「今」のハンドは「次へ」で記録を作るときに入れる
+   * 戻り値 [{ name, who, cards, targets }]
+   */
+  const cardFills = () => {
+    if (!table || tkFree()) return [];
+    const t = ensureTable();
+    const h = findHand(t, tk.prev);
+    if (!h) return [];
+    const same = (a, b) => a.length === b.length && a.every((c, i) => c === b[i]);
+    return savable().map((p) => ({ name: p.name, who: p.who, cards: perOf(p.key).cards }))
+      .filter((f) => f.cards.length).map((f) => ({ ...f, targets: handTargets(t, h, f.who) }))
+      .filter((f) => f.targets.length && !f.targets.every((x) => same(x.cards, f.cards))); // 同じハンドが入っていれば何もしない
+  };
+  // 選んだハンドの記録にすでに入っているハンド（席の長押しで入れたものなど）を、参加者のハンドに最初から入れる（v56〜。ユーザー指定）
+  if (table && !tkFree()) {
+    const t = ensureTable();
+    const h = findHand(t, tk.prev);
+    if (h) {
+      for (const c of candidates()) {
+        const got = handTargets(t, h, c.who).find((x) => x.cards.length);
+        if (got) perOf(c.key).cards = [...got.cards];
+      }
+    }
+  }
+
   // render 内で差し替える（guard から呼べるように）
   let goBack = () => {};
 
-  openSheet({
+  // 保留から戻るときも同じ入力内容で開き直す
+  const openPage = () => openSheet({
     kind: 'page',
     // Androidの戻るボタン：前の画面へ。最初の画面なら破棄の確認
     guard: async () => {
@@ -534,6 +576,7 @@ export function openHHAuto({ playerId, table = false, hand = null } = {}) {
           <button class="auto-nav" data-act="back" aria-label="前の画面に戻る">${icon.back}<span>戻る</span></button>
           <div class="auto-title">HH 自動入力<small>${table ? '計測卓' : esc(player.name)}</small></div>
           ${infoButtonHTML('', 'hh')}
+          ${table ? '<button class="auto-nav auto-hold" data-act="hold" aria-label="保留して卓に戻る"><span>保留</span></button>' : ''}
           <button class="auto-nav auto-quit" data-act="quit" aria-label="入力を破棄して終了"><span>破棄</span>${icon.close}</button>
         </header>
         <div class="auto-summary" id="auto-summary"></div>
@@ -715,6 +758,12 @@ export function openHHAuto({ playerId, table = false, hand = null } = {}) {
         const v = b.dataset.v;
         switch (b.dataset.act) {
           case 'back': goBack(); return;
+          case 'hold': // 入れた内容を残して閉じる。卓の「HH 入力」で続きから
+            held = openPage;
+            close({ force: true });
+            toast('HH 入力を保留しました（卓の「HH 入力」で続きから）');
+            onHeld?.();
+            return;
           case 'quit': {
             const ok = !isDirty() || (await confirmDialog({ title: '入力を破棄して終了しますか？', okText: '破棄', danger: true }));
             if (ok) close({ force: true });
@@ -790,10 +839,24 @@ export function openHHAuto({ playerId, table = false, hand = null } = {}) {
           case 'tk-tab': tk.tab = v; break;
           case 'save': {
             if (table) {
+              // 同じハンドの記録にもハンドを入れる。すでに別のハンドが入っている記録があれば、保存のときに1回だけ確認（v56〜）
+              const fills = cardFills();
+              const conf = fills.filter((f) => cardsConflict(f.targets, f.cards));
+              let overwrite = true;
+              if (conf.length) {
+                overwrite = await confirmDialog({
+                  title: '記録のハンドを入れ替えますか？',
+                  message: `${conf.map((f) => f.name).join('・')} の記録には、すでに別のハンドが入っています。「入れ替えない」でも HH は保存し、ハンドがない記録には入れます。`,
+                  okText: '入れ替える', cancelText: '入れ替えない',
+                });
+              }
               const { added, skipped } = saveTable();
+              const filled = fills.filter((f) => setHandCards(ensureTable(), f.targets, f.cards, { overwrite, who: f.who }) > 0).map((f) => f.name);
+              if (filled.length) commit();
               close({ force: true });
-              if (added.length) toast(`HHを追加しました（${added.join('・')}）${skipped.length ? `。${skipped.join('・')}は同じHHがあるため追加なし` : ''}`);
-              else toast('同じHHがすでにあるため、追加しませんでした');
+              const rec = filled.length ? `。記録にもハンドを入れました（${filled.join('・')}）` : '';
+              if (added.length) toast(`HHを追加しました（${added.join('・')}）${skipped.length ? `。${skipped.join('・')}は同じHHがあるため追加なし` : ''}${rec}`);
+              else toast(`同じHHがすでにあるため、追加しませんでした${rec}`);
               return;
             }
             const en = entry();
@@ -821,4 +884,5 @@ export function openHHAuto({ playerId, table = false, hand = null } = {}) {
       draw();
     },
   });
+  openPage();
 }

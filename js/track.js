@@ -1,7 +1,7 @@
 // 計測卓：席・ボタン・プリフロップの最初のアクションから VPIP / PFR / 3bet を数える
 // 画面は views/table.js。ここは計算と卓の操作、計測の表示用の文字・表（commit は呼ぶ側で行う）
 import { state, businessDay, findPlayer, cleanAppNames, uid, useRate, seatOk, POSITIONS, findRakeSet, shopAff, isRegAff, tbSide } from './store.js';
-import { esc, fmtRatio } from './format.js';
+import { esc, fmtRatio, rateLabel } from './format.js';
 import { hasSame } from './dedup.js';
 
 export const UNDO_MAX = 5;
@@ -23,13 +23,15 @@ const BACK_POS = ['CO', 'HJ', 'LJ', 'MP'];
    amts:     { 席の index: 額 }（入力中のハンドで raise した人の額。オープン額・3bet 額など。v45〜）
    resp:     { 席の index: 'f' | 'c' | 'r' }（オープンした人が 3bet（cold 4bet）を受けた後のアクション。v45〜）
    board:    ['Kh', …]（入力中のハンドのボード。「次へ」でそのハンドの記録に移して空にする。v45〜）
+   cards:    { 席の index: ['As','Kd'] }（入力中のハンドで、その人の記録に入れるハンド。「次へ」で記録を作るときに入れる。v56〜）
+   hid:      入力中のハンドの id（「次へ」で undo に移して新しくする。HH 入力・ハンドの記録で、どのハンドかを探すのに使う。v56〜）
    rate:     { id, sb, bb, ante } | null（卓のレート。null なら前回のレート。記録と HH 入力に使う。v45〜）
    anons:    { aid: { stats, hh?, rfi?, coldcall?, threebet?, name?, tmp? } }（名前なしの人の計測と HH・記録。営業日が変わると消える。登録・付け替えでプレイヤーに移す）
              name：スクショから読んだ名前（未登録の人。表示は「名前なし（name）」。v44〜）
              tmp：スクショから読んで「仮」で座らせた人（確定するまで。v44〜）
                   { text（読んだ名前）, unread（読めなかった）, cands:[候補], similar:[似ている名前の候補] }
                   候補 = { who:{ kind:'player', id } | { kind:'me' }, why:'name'|'app'|'similar'|'seat', by? }
-   undo:     [{ button, oneBig, straddle, acts, rows:[{ seat, who, pos, act, d }], amts, resp, board, rate, recs }]（新しいものが最後。5回まで）
+   undo:     [{ button, oneBig, straddle, acts, rows:[{ seat, who, pos, act, d }], amts, resp, board, rate, recs, cards, hid }]（新しいものが最後。5回まで。cards・hid は v56〜）
              rows はプリフロップのアクション順。HH の入力（v47〜 リストから選んだハンド）にも使う（seat・act・straddle は v43〜）
              amts・resp・board・rate・recs は v45〜。recs＝「次へ」で自動で作った記録 [{ who, kind, id }]（「戻る」で消す）
    hands:    今日数えたハンド数
@@ -50,6 +52,8 @@ export function ensureTable() {
   }
   t.acts ||= {}; t.anons ||= {}; t.undo ||= []; t.hands ||= 0;
   t.amts ||= {}; t.resp ||= {}; if (!Array.isArray(t.board)) t.board = [];
+  if (!t.cards || typeof t.cards !== 'object') t.cards = {};
+  t.hid ||= uid('k');
   if (!t.shop || typeof t.shop !== 'object' || !shopAff(t.shop.affId)) t.shop = null;
   if (!Array.isArray(t.shopAdded)) t.shopAdded = [];
   let me = false;
@@ -309,17 +313,21 @@ export function nextHand(t) {
     const target = recTarget(t, who);
     if (!target) continue;
     const list = (target[r.kind] ||= []);
-    if (hasSame({ [r.kind]: list }, r.kind, r.item)) continue;
+    // 席の長押し・HH 入力で入れたハンド（v56〜）
+    const cards = t.cards?.[r.seat];
+    const item = cards?.length ? { ...r.item, cards: [...cards] } : r.item;
+    if (hasSame({ [r.kind]: list }, r.kind, item)) continue;
     const id = uid({ rfi: 'r', coldcall: 'c', threebet: 'b' }[r.kind]);
-    list.push({ id, ...r.item, at: now });
+    list.push({ id, ...item, at: now });
     recs.push({ who, kind: r.kind, id });
   }
   t.undo.push({ button: t.button, oneBig: t.oneBig, straddle: !!t.straddle, acts: { ...t.acts }, rows,
-    amts: { ...(t.amts || {}) }, resp: { ...(t.resp || {}) }, board: [...(t.board || [])], rate: tableRate(t), recs });
+    amts: { ...(t.amts || {}) }, resp: { ...(t.resp || {}) }, board: [...(t.board || [])], rate: tableRate(t), recs,
+    cards: { ...(t.cards || {}) }, hid: t.hid || uid('k') });
   while (t.undo.length > UNDO_MAX) t.undo.shift();
   t.hands += 1;
   t.button = nextActive(t, t.button);
-  t.acts = {}; t.amts = {}; t.resp = {}; t.board = [];
+  t.acts = {}; t.amts = {}; t.resp = {}; t.board = []; t.cards = {}; t.hid = uid('k');
   t.oneBig = false;
   return { ok: true, walk: res.walk };
 }
@@ -336,6 +344,7 @@ export function undoHand(t) {
   }
   t.button = u.button; t.oneBig = u.oneBig; t.acts = { ...u.acts };
   t.amts = { ...(u.amts || {}) }; t.resp = { ...(u.resp || {}) }; t.board = [...(u.board || [])];
+  t.cards = { ...(u.cards || {}) }; t.hid = u.hid || uid('k'); // 入れたハンドは入力中に戻す（v56〜）
   t.hands = Math.max(0, t.hands - 1);
   return true;
 }
@@ -478,7 +487,7 @@ export function applyScan(t, seats) {
   });
   if (!meFound && meAt >= 0 && meAt < t.size && !out[meAt]) out[meAt] = { kind: 'me' };
   t.seats = out;
-  t.acts = {}; t.amts = {}; t.resp = {};
+  t.acts = {}; t.amts = {}; t.resp = {}; t.cards = {};
   if (t.button != null && t.button >= t.size) t.button = null;
 }
 
@@ -523,7 +532,7 @@ export function confirmTmp(t, aid, to, { addApp = false } = {}) {
 /** 離席（席を空ける） */
 export function leave(t, i) { t.seats[i] = null; clearSeatInput(t, i); }
 /** 席の入力中のアクション・額・3bet への行動を消す */
-function clearSeatInput(t, i) { delete t.acts[i]; if (t.amts) delete t.amts[i]; if (t.resp) delete t.resp[i]; }
+function clearSeatInput(t, i) { delete t.acts[i]; if (t.amts) delete t.amts[i]; if (t.resp) delete t.resp[i]; if (t.cards) delete t.cards[i]; }
 
 /**
  * 卓を全部リセットする（v46〜）：全席を空席に、ボタン・ストラドル・ワンビッグ・入力中のもの・「戻る」の記録・今日のハンド数・名前なしの人の仮データを消す。
@@ -545,7 +554,7 @@ export function setAway(t, i, away) {
 }
 
 /** ボタンを動かす（空席・一時離席の席ならデッドボタン） */
-export function setButton(t, i) { t.button = i; t.acts = {}; t.amts = {}; t.resp = {}; }
+export function setButton(t, i) { t.button = i; t.acts = {}; t.amts = {}; t.resp = {}; t.cards = {}; }
 
 /**
  * 名前なしの人の計測をプレイヤーに移す（新しく登録・登録済みのプレイヤーに付け替え）。
@@ -589,7 +598,7 @@ export function resize(t, size, at) {
     if (btnSeat != null && btnSeat > at) t.button = btnSeat + 1;
   }
   t.size = size;
-  t.acts = {}; t.amts = {}; t.resp = {}; t.undo = [];
+  t.acts = {}; t.amts = {}; t.resp = {}; t.cards = {}; t.undo = [];
 }
 
 // ---------- 数字の集計 ----------
@@ -658,7 +667,58 @@ export function currentHand(t) {
   if (!L.ok) return null;
   const rows = computeHand(t, L).rows.filter((r) => r.who).map((r) => ({ seat: r.seat, who: r.who, pos: r.pos, act: r.act, d: r.d }));
   return { button: t.button, oneBig: t.oneBig, straddle: !!t.straddle, acts: { ...t.acts }, rows,
-    amts: { ...(t.amts || {}) }, resp: { ...(t.resp || {}) }, board: [...(t.board || [])], rate: tableRate(t), cur: true };
+    amts: { ...(t.amts || {}) }, resp: { ...(t.resp || {}) }, board: [...(t.board || [])], rate: tableRate(t), cur: true, hid: t.hid };
+}
+
+// ---------- 自動の記録にハンドを入れる（v56〜。ユーザー指定） ----------
+/**
+ * リストで選んだハンド u（currentHand か undo の1件）を、今の卓で探す
+ * 「今」のまま → { cur: true }、そのあと「次へ」を押した・「次へ」の後のハンド → undo の1件。見つからなければ null（古くなった・取り消した）
+ */
+export function findHand(t, u) {
+  if (!u) return null;
+  if (u.cur && u.hid && u.hid === t.hid) return { cur: true };
+  if (u.hid) return t.undo.find((x) => x.hid === u.hid) || null;
+  return !u.cur && t.undo.includes(u) ? u : null; // v55 までの記録（hid なし）
+}
+const REC_LABEL = (kind, e) => (kind === 'rfi' ? (e?.limp ? 'L' : e?.iso ? 'iso' : 'RFI') : kind === 'coldcall' ? (e?.three ? '3cc' : 'cc') : '3bet');
+/**
+ * ハンド h（findHand の戻り値）で who に自動で作った記録（「今」はこれから作る記録）
+ * 戻り値 [{ kind, label, entry（記録。「今」は null）, seat（「今」のときの席）, cards（今入っているハンド） }]
+ */
+export function handTargets(t, h, who) {
+  if (!h || !who || who.kind === 'me') return [];
+  if (h.cur) {
+    const seat = t.seats.findIndex((s) => sameWho(s, who));
+    const L = layout(t);
+    if (seat < 0 || !L.ok) return [];
+    return handRecords(t, L).filter((d) => d.seat === seat).map((d) => ({ kind: d.kind, label: REC_LABEL(d.kind, d.item), entry: null, seat, cards: t.cards?.[seat] || [] }));
+  }
+  const target = recTarget(t, who);
+  return (h.recs || []).filter((r) => sameWho(r.who, who))
+    .map((r) => target?.[r.kind]?.find((e) => e.id === r.id) && { kind: r.kind, entry: target[r.kind].find((e) => e.id === r.id) })
+    .filter(Boolean).map((x) => ({ ...x, label: REC_LABEL(x.kind, x.entry), seat: null, cards: x.entry.cards || [] }));
+}
+const sameCards = (a, b) => a.length === b.length && a.every((c, i) => c === b[i]);
+/** 入れ替えになる記録があるか（すでに別のハンドが入っている） */
+export const cardsConflict = (targets, cards) => targets.some((x) => x.cards.length && !sameCards(x.cards, cards));
+/** 記録の名前（重なりを除いて「RFI・3bet」） */
+export const targetLabels = (targets) => [...new Set(targets.map((x) => x.label))].join('・');
+/**
+ * 記録にハンドを入れる（空の配列なら外す）。overwrite=false なら、まだハンドがない記録だけ。戻り値：入れた記録の数
+ * 「今」のハンドは卓に覚えておき、「次へ」で記録を作るときに入れる
+ */
+export function setHandCards(t, targets, cards, { overwrite = true, who = null } = {}) {
+  let n = 0;
+  for (const x of targets) {
+    if (x.cards.length && !overwrite) continue;
+    if (x.entry) x.entry.cards = [...cards];
+    else if (cards.length) (t.cards ||= {})[x.seat] = [...cards];
+    else if (t.cards) delete t.cards[x.seat];
+    n++;
+  }
+  if (n && who && targets.some((x) => x.entry)) touch(who, Date.now());
+  return n;
 }
 
 /**
@@ -756,6 +816,43 @@ export function splitMarks(p, rate = null) {
     if (multi(atRate(p.threebet).filter((e) => tbSide(e) === side), (e) => rk(e.rate), (e) => r1(Number(e.amount) / Number(e.openAmount)))) out.push(ch);
   }
   return out;
+}
+
+/**
+ * 卓の数字の一覧（v56〜。ユーザー指定）：卓のデータ表示のシートとコピーで共通
+ * head：日付 時刻 店舗 レート。rows：1人1件 { seat, name, away, stats:'28/20/9/50' | null, hands }
+ * 自分・所属に REG がある人は入れない。一時離席の人は入れる。ポジションは入れない（ユーザー指定）
+ */
+export function tableStatRows(t, now = new Date()) {
+  const sh = tableShop(t), r = tableRate(t);
+  const head = [`${now.getMonth() + 1}/${now.getDate()} ${now.getHours()}:${String(now.getMinutes()).padStart(2, '0')}`, sh?.aff.name, r ? rateLabel(r) : null].filter(Boolean).join(' ');
+  const f = (x) => (x == null ? '-' : String(x));
+  const rows = [];
+  t.seats.forEach((s, i) => {
+    if (!s || s.kind === 'me') return;
+    let name, stats;
+    if (s.kind === 'player') {
+      const p = findPlayer(s.id);
+      if (!p || regPlayer(p)) return;
+      name = p.name; stats = p.stats;
+    } else {
+      const a = t.anons?.[s.aid];
+      name = a?.name || '名前なし'; stats = a?.stats;
+    }
+    const st = statRates(stats || {});
+    rows.push({ seat: i, name, away: !!s.away, stats: st.hands ? `${f(st.vpip)}/${f(st.pfr)}/${f(st.tb)}/${f(st.ft3)}` : null, hands: st.hands });
+  });
+  return { head, rows };
+}
+/**
+ * 卓の数字をチャット（Discord など）に貼る文字（v56〜。ユーザーが B 案を選択）
+ * 1行目：日付 時刻 店舗 レート。2行目から1人1行「1番 たけし：28/20/9/50（64h）」（VPIP/PFR/3bet/Ft3（ハンド数）。数えていなければ「-」）
+ * 戻り値 { text, n }（n＝入れた人数）
+ */
+export function tableCopyText(t, now = new Date()) {
+  const { head, rows } = tableStatRows(t, now);
+  const lines = rows.map((x) => `${x.seat + 1}番 ${x.name}${x.away ? '（一時離席）' : ''}：${x.stats ? `${x.stats}（${x.hands}h）` : '-'}`);
+  return { text: [head, ...lines].join('\n'), n: lines.length };
 }
 
 /** 自分の名前（初期値は「自分」） */

@@ -182,7 +182,7 @@ function whyLabel(c) {
 }
 
 /** 詳細画面を見る（広い画面は左に。狭い画面は卓の上に、見るだけの詳細を重ねる） */
-function showDetail(id, openDetail) {
+export function showDetail(id, openDetail) {
   if (document.body.classList.contains('tk-wide') && openDetail) { openDetail(id); return; }
   const p = findPlayer(id);
   if (!p) return;

@@ -1094,3 +1094,41 @@ label.sys-row:active { background: var(--surface2); }
 .info-tk .tk-mk { position: static; }
 .info-tk .tk-hands { position: static; font-size: 11px; }
 .info-tk .tk-clock { font-size: 13px; }
+/* 計測卓：HH 入力の保留（v56〜） */
+.auto-hold { padding: 0 10px; color: var(--star); border-color: #d9b44a66; }
+.tk-hh.is-held { border: 2px dashed var(--star); color: var(--star); }
+/* 計測卓：コピーのボタン・長押しメニューの名前から詳細（v56〜） */
+.tk-data { position: absolute; top: 88px; right: 10px; z-index: 3; display: grid; place-items: center; width: 40px; height: 34px; border-radius: 17px; background: var(--surface2); border: 1px solid #5a6678; color: var(--text); }
+.tk-data svg { width: 20px; height: 20px; }
+.tk-data:active { transform: scale(.95); }
+.tk-copy-text { width: 100%; font-family: ui-monospace, monospace; font-size: 13px; line-height: 1.5; margin-bottom: 10px; }
+.tk-m-name { display: inline-flex; align-items: center; gap: 2px; font: inherit; color: inherit; padding: 0; text-decoration: underline; text-decoration-color: #5a6678; text-underline-offset: 4px; }
+.tk-m-name svg { width: 18px; height: 18px; color: var(--muted); }
+.info-tk .tk-data { position: static; width: 34px; height: 28px; }
+.info-tk .tk-data svg { width: 17px; height: 17px; }
+/* 計測卓：席のメニューの右上（レンジ表・編集。v56〜） */
+.tk-m-headrow { display: flex; align-items: flex-start; gap: 8px; }
+.tk-m-headrow .sheet-title { flex: 1; min-width: 0; }
+.tk-m-tools { display: flex; gap: 6px; flex: none; }
+.tk-m-tool { display: grid; place-items: center; width: 40px; height: 36px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface2); color: var(--text); }
+.tk-m-tool svg { width: 20px; height: 20px; }
+.tk-m-tool:active { transform: scale(.95); }
+/* 計測卓：卓の数字の一覧（v56〜） */
+.tk-dl-list { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.tk-dl-row { display: flex; align-items: baseline; gap: 8px; padding: 9px 12px; border-top: 1px solid var(--line); }
+.tk-dl-row:first-child { border-top: 0; }
+.tk-dl-row:nth-child(even) { background: #ffffff08; }
+.tk-dl-row.is-away { color: var(--muted); }
+.tk-dl-no { flex: none; width: 34px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tk-dl-name { flex: 1; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-dl-name small { margin-left: 6px; font-size: 11px; font-weight: 400; color: var(--muted); }
+.tk-dl-st { flex: none; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tk-dl-st small { font-size: 11px; font-weight: 400; color: var(--muted); }
+.tk-dl-list + .tk-m-hint { display: block; margin-top: 8px; }
+.tk-dl-fallback:not(:empty) { margin-top: 10px; }
+.tk-dl-copy { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.tk-dl-copy svg { width: 18px; height: 18px; }
+/* 計測卓：長押しメニューの名前の右のカード欄（ハンドを記録。v56〜） */
+.tk-m-cards { display: inline-flex; gap: 3px; margin-left: 10px; vertical-align: middle; padding: 2px; border-radius: 6px; }
+.tk-m-cards .pc { min-width: 22px; height: 30px; }
+.tk-m-cards:active { transform: scale(.95); }

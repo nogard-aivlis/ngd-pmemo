@@ -5,12 +5,13 @@ import { esc, fmtRatio, rateLabel, compareRate, rakeLines } from '../format.js';
 import { cardHTML } from '../cards.js';
 import { icon, dealerSVG } from '../icons.js';
 import { openSheet, toast, confirmDialog, pushLayer, dropLayer } from '../ui.js';
-import { splitMarks, ensureTable, layout, actOf, cycleAct, nextHand, undoHand, seatName, UNDO_MAX, sit, sitAnon, leave, setAway, setButton, anonToPlayer, resize, resetTable, statRates, myLabel, isTmp, tmpCount, applyScan, raiseFlow, tableRate, setTableRate, currentHand, handSummary, myName, tableShop, setTableShop, setTableSet } from '../track.js';
+import { splitMarks, ensureTable, layout, actOf, cycleAct, nextHand, undoHand, seatName, UNDO_MAX, sit, sitAnon, leave, setAway, setButton, anonToPlayer, resize, resetTable, statRates, myLabel, isTmp, tmpCount, applyScan, raiseFlow, tableRate, setTableRate, currentHand, handSummary, myName, tableShop, setTableShop, setTableSet, tableCopyText, tableStatRows, whoOf, findHand, handTargets, cardsConflict, targetLabels, setHandCards } from '../track.js';
 import { openCardPicker } from './cardPicker.js';
 import { infoButtonHTML } from './info.js';
 import { openEditor } from './editor.js';
-import { openHHAuto } from './hhAuto.js';
-import { chooseImage, scanTableImage, openConfirm, confirmAllSingle } from './tableScan.js';
+import { openRangeList } from './rangeList.js';
+import { openHHAuto, hhHeld, resumeHH } from './hhAuto.js';
+import { chooseImage, scanTableImage, openConfirm, confirmAllSingle, showDetail } from './tableScan.js';
 import { shopList, setsOf, setRowHTML, openRakeSetForm, addShop } from './rakeSets.js';
 import { openRateForm } from './hhEditor.js';
 
@@ -88,6 +89,7 @@ const PAD_KEYS = ['7', '8', '9', '4', '5', '6', '1', '2', '3', '00', '0', 'del']
 // 開いている計測卓を閉じる関数（2画面表示で、左の一覧からプレイヤーを開いたときに閉じる）
 let closeCurrent = null;
 let relayoutCurrent = null; // 開いている卓の置き直し（マーカーの大きさを変えたとき）
+let redrawCurrent = null;   // 開いている卓の描き直し（HH 入力を保留したとき）
 
 /** マーカーの大きさを画面に反映する（CSS の --tk-mk）。卓が開いていれば置き場所も決め直す */
 export function applyMarkSize() {
@@ -106,13 +108,21 @@ export function closeTable() { closeCurrent?.(); }
 /**
  * 一覧から1つ選ぶシート。rows：[{ v, label, sub?, cls? } | { sep: '見出し' }]。選んだら onPick(v)
  */
-function pickSheet({ title, sub = '', head = '', hint = '', rows, onPick }) {
+function pickSheet({ title, sub = '', head = '', hint = '', rows, onPick, onTitle = null, onEdit = null, onRange = null, onCards = null }) {
   openSheet({
     cls: 'tk-side',
     render(el, close) {
+      // onTitle：名前を押すと詳細へ（v56〜。メニューは閉じない）
+      const name = (onTitle ? `<button class="tk-m-name" data-act="title" aria-label="${esc(title)} の詳細を見る">${esc(title)}${icon.chevron}</button>` : esc(title))
+        // 名前の右：ハンドを記録の欄（v56〜。ユーザー指定）
+        + (onCards ? `<button class="tk-m-cards" data-act="t-cards" aria-label="ハンドを記録">${cardHTML(null)}${cardHTML(null)}</button>` : '');
+      // 右上：レンジ表・編集（v56〜。プレイヤーだけ）
+      const tools = onEdit || onRange ? `<div class="tk-m-tools">
+          ${onRange ? `<button class="tk-m-tool" data-act="t-range" aria-label="レンジ表">${icon.range}</button>` : ''}
+          ${onEdit ? `<button class="tk-m-tool" data-act="t-edit" aria-label="編集">${icon.pen}</button>` : ''}</div>` : '';
       el.innerHTML = `
         <div class="sheet-grip"></div>
-        <h2 class="sheet-title">${esc(title)}${sub ? `<small class="tk-m-sub">${esc(sub)}</small>` : ''}</h2>
+        <div class="tk-m-headrow"><h2 class="sheet-title">${name}${sub ? `<small class="tk-m-sub">${esc(sub)}</small>` : ''}</h2>${tools}</div>
         ${head}
         ${hint ? `<small class="hint tk-m-hint">${esc(hint)}</small>` : ''}
         <div class="pick-list tk-m-list">
@@ -123,6 +133,10 @@ function pickSheet({ title, sub = '', head = '', hint = '', rows, onPick }) {
         <button class="btn btn-block" data-act="close">やめる</button>`;
       el.addEventListener('click', (e) => {
         if (e.target.closest('[data-act="close"]')) { close(); return; }
+        if (e.target.closest('[data-act="title"]')) { onTitle?.(); return; }
+        if (e.target.closest('[data-act="t-range"]')) { onRange?.(); return; }
+        if (e.target.closest('[data-act="t-cards"]')) { close(); onCards?.(); return; }
+        if (e.target.closest('[data-act="t-edit"]')) { close(); onEdit?.(); return; } // 編集で中身が変わるのでメニューは閉じる
         const b = e.target.closest('[data-v]');
         if (!b) return;
         close();
@@ -271,6 +285,19 @@ const fullName = (s) => {
  * 各行はシチュエーション・オリジナル・コーラー（c 席番号と名前。入り切らなければ席番号だけ）。フロップまで行っていないハンドは押せない
  */
 function openHHList(t) {
+  handListSheet(t, {
+    title: 'HH を入力するハンド',
+    free: true,
+    onPick: (u) => openHHAuto({ table: true, hand: u, onHeld: () => redrawCurrent?.() }),
+  });
+}
+
+/**
+ * ハンドのリスト（HH 入力と、席の長押しのハンドの記録で共通。v56〜）
+ * free：一番下に「任意入力」（押すと onPick(null)）。enabled(u, sm)：押せるか（なければフロップまで行ったハンド）。
+ * note(u, sm)：2行目を差し替える文字（なければコーラー）
+ */
+function handListSheet(t, { title, free = false, enabled = null, note = null, hint = '', onPick }) {
   const items = [];
   const now = currentHand(t);
   if (now) items.push({ no: '今', u: now });
@@ -290,7 +317,9 @@ function openHHList(t) {
       if (!sm.callers) l2 = 'c ?';
       else { l2 = 'c ' + sm.callers.map((r) => `${r.seat + 1}番 ${nm(r.who)}`).join('・'); short = `c ${sm.callers.map((r) => r.seat + 1).join('・')}番`; }
     }
-    return `<button class="hl-row ${it.u.cur ? 'is-cur' : ''}" data-hl="${i}" ${sm.flop ? '' : 'disabled'}>
+    if (note) { l2 = note(it.u, sm); short = ''; }
+    const on = enabled ? enabled(it.u, sm) : sm.flop;
+    return `<button class="hl-row ${it.u.cur ? 'is-cur' : ''}" data-hl="${i}" ${on ? '' : 'disabled'}>
       <b class="hl-no">${esc(it.no)}</b><span class="hl-l1">${l1}</span>
       <small class="hl-l2"${short ? ` data-short="${esc(short)}"` : ''}>${esc(l2)}</small></button>`;
   };
@@ -299,10 +328,10 @@ function openHHList(t) {
     render(el, close) {
       el.innerHTML = `
         <div class="sheet-grip"></div>
-        <h2 class="sheet-title">HH を入力するハンド</h2>
-        ${items.length ? '' : '<small class="hint tk-m-hint">「次へ」を押したハンドがまだありません</small>'}
+        <h2 class="sheet-title">${esc(title)}</h2>
+        ${items.length ? (hint ? `<small class="hint tk-m-hint">${esc(hint)}</small>` : '') : '<small class="hint tk-m-hint">「次へ」を押したハンドがまだありません</small>'}
         <div class="hl-list">${items.map(rowHTML).join('')}
-          <button class="hl-free" data-hl="free">任意入力（卓の人全員から選ぶ）</button></div>
+          ${free ? '<button class="hl-free" data-hl="free">任意入力（卓の人全員から選ぶ）</button>' : ''}</div>
         <button class="btn btn-block" data-act="close">やめる</button>`;
       // コーラーが入り切らなければ席番号だけにする
       requestAnimationFrame(() => el.querySelectorAll('.hl-l2[data-short]').forEach((x) => { if (x.scrollWidth > x.clientWidth + 1) x.textContent = x.dataset.short; }));
@@ -311,7 +340,7 @@ function openHHList(t) {
         const b = e.target.closest('[data-hl]');
         if (!b || b.disabled) return;
         close();
-        openHHAuto({ table: true, hand: b.dataset.hl === 'free' ? null : items[Number(b.dataset.hl)].u });
+        onPick(b.dataset.hl === 'free' ? null : items[Number(b.dataset.hl)].u);
       });
     },
   });
@@ -334,7 +363,7 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
   openSheet({
     kind: 'page',
     cls: 'tk-overlay', // 2画面表示では右側だけに出す（左は1画面のときと同じ動き）
-    onClose: () => { closeCurrent = null; relayoutCurrent = null; scanCurrent = null; clearInterval(clockTimer); if (padLayer) { dropLayer(padLayer); padLayer = null; } onToggle?.(); },
+    onClose: () => { closeCurrent = null; relayoutCurrent = null; redrawCurrent = null; scanCurrent = null; clearInterval(clockTimer); if (padLayer) { dropLayer(padLayer); padLayer = null; } onToggle?.(); },
     render(el, close) {
       closeCurrent = close;
       document.documentElement.style.setProperty('--tk-mk', `${markSize()}px`);
@@ -401,8 +430,9 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
               <button class="tk-board" data-act="board" aria-label="ボードを入力">${[0, 1, 2, 3, 4].map((k) => cardHTML(t.board[k])).join('')}</button>
             </div>
             <div class="tk-hands"><b class="tk-clock">${clockText()}</b>今日 ${t.hands}ハンド</div>
-            <button class="tk-hh" data-act="hh" aria-label="HHを入力"><span class="hh-btn"><span>HH</span></span>入力</button>
+            <button class="tk-hh ${hhHeld() ? 'is-held' : ''}" data-act="hh" aria-label="${hhHeld() ? '保留中の HH 入力を続ける' : 'HHを入力'}"><span class="hh-btn"><span>HH</span></span>${hhHeld() ? '続き' : '入力'}</button>
             <button class="tk-cam" data-act="cam" aria-label="スクショから名前を読み取る">${icon.camera}</button>
+            <button class="tk-data" data-act="stats" aria-label="卓の数字の一覧">${icon.stats}</button>
             ${t.button == null ? '<div class="tk-hint">席を長押しして「ここをボタンにする」でボタンの位置を決めてください</div>' : ''}
             <div class="tk-dealer-wrap" data-slot="D">${dealerSVG()}</div>
             ${t.seats.map((_, i) => seatHTML(t, i, L)).join('')}
@@ -429,6 +459,7 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
       };
 
       relayoutCurrent = () => place(ensureTable());
+      redrawCurrent = () => draw();
       /** 席・ディーラー・ボタン・コインを卓のまわりに置く。自分の席（いなければ5番）を一番下に */
       const place = (t) => {
         const stage = el.querySelector('#tk-stage');
@@ -502,7 +533,7 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
         const rectOf = (node) => { const r = node.getBoundingClientRect(); return { l: r.left - sr.left, t: r.top - sr.top, r: r.right - sr.left, b: r.bottom - sr.top }; };
         const marks = [...stage.querySelectorAll('.tk-mk')];
         if (marks.length) {
-          const obst = [...stage.querySelectorAll('.tk-dbtn, .tk-coins, .tk-pill, .tk-dealer-wrap, .tk-hh, .tk-cam, .tk-hands, .tk-tmp-tag')].map(rectOf);
+          const obst = [...stage.querySelectorAll('.tk-dbtn, .tk-coins, .tk-pill, .tk-dealer-wrap, .tk-hh, .tk-cam, .tk-data, .tk-hands, .tk-tmp-tag')].map(rectOf);
           const seatRects = [...stage.querySelectorAll('.tk-seat')].map((node) => ({ i: Number(node.dataset.seat), ...rectOf(node) }));
           marks.forEach((mk) => {
             const i = Number(mk.closest('.tk-seat').dataset.seat);
@@ -559,6 +590,78 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
 
       const save = () => { commit(); draw(); };
 
+      /**
+       * ハンドを記録（v56〜。ユーザー指定）：席の人の、選んだハンドの自動の記録（RFI・cc・3bet など）にハンドを入れる
+       * リスト（今・1・2…）でその人の記録があるハンドだけ押せる →カードを選ぶ → すでに別のハンドが入っていれば確認
+       * 「今」のハンドは卓に覚えておき、「次へ」で記録を作るときに入れる
+       */
+      const recordHand = (i) => {
+        const t0 = ensureTable();
+        const who = whoOf(t0.seats[i]);
+        if (!who || who.kind === 'me') return;
+        const name = fullName(t0.seats[i]);
+        handListSheet(t0, {
+          title: `${name} のハンドを記録`,
+          hint: 'その人の記録があるハンドだけ選べます',
+          enabled: (u) => handTargets(t0, findHand(t0, u), who).length > 0,
+          note: (u) => { const tg = handTargets(t0, findHand(t0, u), who); return tg.length ? `記録：${targetLabels(tg)}${tg[0].cards.length ? `（${tg[0].cards.join(' ')}）` : ''}` : '記録なし'; },
+          onPick: (u) => {
+            const tg0 = handTargets(ensureTable(), findHand(ensureTable(), u), who);
+            if (!tg0.length) return;
+            openCardPicker({
+              title: `${name} のハンド`, min: 0, max: 2, autoClose: true,
+              selected: tg0[0].cards, disabled: (u.board || []).filter(Boolean),
+              onDone: async (cards) => {
+                const t = ensureTable();
+                const tg = handTargets(t, findHand(t, u), who);
+                if (!tg.length) { say('そのハンドが見つかりませんでした'); return; }
+                if (cards.length && cardsConflict(tg, cards)) {
+                  const ok = await confirmDialog({ title: 'ハンドを入れ替えますか？', message: `${name} の記録（${targetLabels(tg)}）には、すでに ${tg.find((x) => x.cards.length).cards.join(' ')} が入っています。`, okText: '入れ替える', cls: 'tk-side' });
+                  if (!ok) return;
+                }
+                setHandCards(t, tg, cards, { who });
+                save();
+                say(cards.length ? `${name} の${targetLabels(tg)}にハンドを入れました${tg[0].entry ? '' : '（「次へ」で記録に入ります）'}` : `${name} の${targetLabels(tg)}のハンドを外しました`);
+              },
+            });
+          },
+        });
+      };
+
+      /**
+       * 卓の数字の一覧（v56〜。ユーザー指定）：今座っている人（自分・REG の人を除く。一時離席は入れる）の数字。コピーと同じ中身
+       * 下の「コピー」で Discord などに貼る文字をクリップボードへ。コピーできなければ、文字を選んでコピーする欄を出す
+       */
+      const openStatList = () => {
+        openSheet({
+          cls: 'tk-side',
+          render(el2, close) {
+            const t = ensureTable();
+            const { head, rows } = tableStatRows(t);
+            el2.innerHTML = `<div class="sheet-grip"></div>
+              <h2 class="sheet-title">卓の数字<small class="tk-m-sub">${esc(head)}</small></h2>
+              ${rows.length ? `<div class="tk-dl-list">${rows.map((x) => `<div class="tk-dl-row${x.away ? ' is-away' : ''}">
+                  <b class="tk-dl-no">${x.seat + 1}番</b>
+                  <span class="tk-dl-name">${esc(x.name)}${x.away ? '<small>一時離席</small>' : ''}</span>
+                  <span class="tk-dl-st">${x.stats ? `${esc(x.stats)}<small>（${x.hands}h）</small>` : '-'}</span></div>`).join('')}</div>
+                <small class="hint tk-m-hint">VPIP / PFR / 3bet / Ft3（ハンド数）。自分と REG の人は出しません</small>`
+              : '<div class="dt-none">表示する人がいません（自分と REG の人は出しません）</div>'}
+              <div class="tk-dl-fallback"></div>
+              <div class="rk-btns"><button class="btn" data-act="close">閉じる</button>${rows.length ? `<button class="btn btn-primary tk-dl-copy" data-act="copy">${icon.copy}コピー</button>` : ''}</div>`;
+            el2.addEventListener('click', async (e) => {
+              if (e.target.closest('[data-act="close"]')) { close(); return; }
+              if (!e.target.closest('[data-act="copy"]')) return;
+              const { text, n } = tableCopyText(ensureTable());
+              try { await navigator.clipboard.writeText(text); close(); say(`${n}人の数字をコピーしました`); return; } catch { /* 下の欄で */ }
+              const box = el2.querySelector('.tk-dl-fallback');
+              box.innerHTML = `<small class="hint">長押しで選んでコピーしてください</small><textarea class="tk-copy-text" readonly rows="${Math.min(12, n + 1)}">${esc(text)}</textarea>`;
+              const ta = box.querySelector('textarea');
+              setTimeout(() => { ta.focus(); ta.select(); }, 100);
+            });
+          },
+        });
+      };
+
       /** 席のメニュー：空席は座らせる・ボタン、人がいる席は詳細の数字と、ボタン・一時離席・離席（名前なしは登録・付け替え） */
       const confirmOpts = { onDone: () => save(), openDetail, seatMenu: (k, plain) => seatMenu(k, plain) };
       const seatMenu = (i, plain = false) => {
@@ -597,6 +700,13 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
           head: profileHead(s) + statsHead(statsOfSeat(t, s)),
           rows,
           onPick: (v) => onSeatPick(i, v),
+          // プレイヤーは名前から詳細へ（狭い画面は卓の上に見るだけの詳細、広い画面は左に詳細。v56〜）
+          onTitle: s.kind === 'player' && findPlayer(s.id) ? () => showDetail(s.id, openDetail) : null,
+          // 右上のペンでいつもの編集画面、格子でレンジ表の一覧（v56〜。ユーザー指定）
+          onEdit: s.kind === 'player' && findPlayer(s.id) ? () => openEditor({ playerId: s.id, onSaved: () => draw() }) : null,
+          onRange: s.kind === 'player' && findPlayer(s.id) ? () => openRangeList({ playerId: s.id }) : null,
+          // 名前の右のカード欄：ハンドを選んで、そのハンドで自動で作った記録にハンドを入れる（v56〜。プレイヤーと名前なし）
+          onCards: s.kind === 'player' || s.kind === 'anon' ? () => recordHand(i) : null,
         });
       };
 
@@ -778,11 +888,14 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
           case 'size': changeSize(Number(b.dataset.v)); break;
           case 'reset': resetAll(); break;
           case 'hh':
+            // 保留中の HH 入力があれば続きから（v56〜）
+            if (hhHeld()) { resumeHH(); draw(); break; }
             // HH を入力するハンドをリストから選ぶ（v47〜。オリジナル・コーラーを卓の人から選ぶ）
             if (t.seats.filter(Boolean).length < 2) { say('卓に2人以上座らせてください'); break; }
             openHHList(t);
             break;
           case 'cam': chooseImage((f) => scan(f)); break;
+          case 'stats': openStatList(); break;
           case 'tmp-all': { const n = confirmAllSingle(); if (n) { save(); say(`${n}人を確定しました`); } break; }
           case 'tmp-one': {
             const k = t.seats.findIndex((x) => isTmp(t, x));

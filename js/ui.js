@@ -101,7 +101,7 @@ export function openSheet({ kind = 'sheet', render, onClose, guard, cls = '' }) 
   return close;
 }
 
-export function confirmDialog({ title, message = '', okText = 'OK', danger = false, alert = false, cls = '' }) {
+export function confirmDialog({ title, message = '', okText = 'OK', cancelText = 'キャンセル', danger = false, alert = false, cls = '' }) {
   return new Promise((resolve) => {
     let result = false;
     openSheet({
@@ -113,12 +113,13 @@ export function confirmDialog({ title, message = '', okText = 'OK', danger = fal
           <h2 class="dlg-title"></h2>
           <p class="dlg-msg"></p>
           <div class="dlg-btns">
-            ${alert ? '' : '<button class="btn" data-r="0">キャンセル</button>'}
+            ${alert ? '' : '<button class="btn" data-r="0"></button>'}
             <button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-r="1"></button>
           </div>`;
         el.querySelector('.dlg-title').textContent = title;
         el.querySelector('.dlg-msg').textContent = message;
         el.querySelector('[data-r="1"]').textContent = okText;
+        if (!alert) el.querySelector('[data-r="0"]').textContent = cancelText;
         el.addEventListener('click', (e) => {
           const b = e.target.closest('[data-r]');
           if (!b) return;
