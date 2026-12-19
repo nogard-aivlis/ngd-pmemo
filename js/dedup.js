@@ -10,7 +10,9 @@ const str = (v) => (v == null ? '' : String(v).trim());
 
 const KEY = {
   rfi: (e) => [str(e.position), !!e.limp, e.limp ? null : n(e.amount), hand(e.cards), rate(e.rate),
-    str(e.vsPos), str(e.vsAct), e.vsJam ? null : n(e.vsAmount), !!e.vsJam, str(e.myAct)],
+    str(e.vsPos), str(e.vsAct), e.vsJam ? null : n(e.vsAmount), !!e.vsJam, str(e.myAct),
+    // iso（v53〜。計測卓の自動の記録だけ）：リンプした人の席は並びに関係なく同じとみなす
+    !!e.iso, e.iso ? (e.vsLimp || []).map(str).sort() : []],
   coldcall: (e) => [str(e.position), str(e.villainPos), n(e.amount), !!e.three, hand(e.cards), rate(e.rate)],
   threebet: (e) => [str(e.position), str(e.villainPos), str(e.side), n(e.openAmount), n(e.amount), n(e.cc) || 0, hand(e.cards), rate(e.rate)],
   hh: (e) => [str(e.situation), !!e.multiway, !!e.straddle, str(e.heroPos), str(e.pfAction), villainList(e),

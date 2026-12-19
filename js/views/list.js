@@ -63,12 +63,21 @@ function statLine(key, groups, rfiStyle = false, range = null) {
 
 /** RFI：レートごとに分けて表示（レートが2種類以上あるときは、レート名の見出しを付ける） */
 function rfiStatLine(rfi) {
+  rfi = rfi.filter((e) => !e.iso); // iso は別の欄（v53〜）
   if (!rfi.length) return '';
   const byRate = splitByRate(rfi);
   const groups = byRate.map((rg) => ({ rg, gs: groupRFI(rg.entries) }));
   const markCol = groups.some(({ gs }) => gs.some((g) => g.mark)); // SBのオープンがあるときだけ「s」の列を作る
   const body = groups.map(({ rg, gs }) => `${byRate.length > 1 ? `<div class="rate-sub">${esc(rg.label)}</div>` : ''}${groupsHTML(gs, true, markCol)}`).join('');
   return `<div class="stat">${statKey('RFI', { scene: 'rfi' })}<div class="stat-v">${body}</div></div>`;
+}
+
+/** iso（計測卓の自動の記録。v53〜）：RFI の下。レートごと・倍率ごと。見出しは iso のレンジ表へ */
+function isoStatLine(list) {
+  if (!list.length) return '';
+  const byRate = splitByRate(list);
+  const body = byRate.map((rg) => `${byRate.length > 1 ? `<div class="rate-sub">${esc(rg.label)}</div>` : ''}${groupsHTML(groupByRatio(rg.entries, rfiRatio), true)}`).join('');
+  return `<div class="stat">${statKey('iso', { scene: 'iso' })}<div class="stat-v">${body}</div></div>`;
 }
 
 /** 3bet：IP → OOP → bvb の順に分けて小見出しを付ける。席から決まらないもの（BB で相手の席なし・席なし）は最後に「?」 */
@@ -125,6 +134,7 @@ export function playerItemHTML(p, selectedId) {
     ${affs || tags ? `<div class="chips">${affs}${tags}</div>` : ''}
     ${vpipStatLine(p)}
     ${rfiStatLine(p.rfi)}
+    ${isoStatLine(p.rfi.filter((e) => e.iso))}
     ${statLine('BBcc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position === 'BB'), rfiRatio), false, { scene: 'vsrfi', pos: 'BB' })}
     ${statLine('SBcc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position === 'SB'), rfiRatio), false, { scene: 'vsrfi', pos: 'SB' })}
     ${statLine('cc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position !== 'BB' && e.position !== 'SB'), rfiRatio), false, { scene: 'vsrfi', kind: 'cc', noBlinds: true })}

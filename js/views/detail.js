@@ -39,12 +39,14 @@ function section({ key, title, body, addKind = null, three = false, textField = 
 const none = (msg = 'なし') => `<div class="dt-none">${msg}</div>`;
 
 // RFI：レートごとに見出しを付けて分ける（各行のレート表示はなし）
-function rfiRows(p) {
-  if (!p.rfi.length) return none();
-  return splitByRate(p.rfi).map((rg) => `<div class="dt-rate-sub">${esc(rg.label)}</div>` + sortRFI(rg.entries).map((e) => `
+// iso=true：iso の欄（計測卓の自動の記録。v53〜）。行にリンプした人の席（vEP&MP）を出す
+function rfiRows(p, iso = false) {
+  const list = p.rfi.filter((e) => !!e.iso === iso);
+  if (!list.length) return none();
+  return splitByRate(list).map((rg) => `<div class="dt-rate-sub">${esc(rg.label)}</div>` + sortRFI(rg.entries).map((e) => `
     <button class="dt-row" data-act="entry" data-kind="rfi" data-eid="${e.id}">
       <span class="dt-pos">${esc(e.position || '-')}</span>
-      <span class="dt-main">${e.limp ? '<b>L</b>' : `<b>${fmtRatio(rfiRatio(e))}</b><small>bb</small><span class="dt-amt">${esc(e.amount)}</span>`}</span>
+      <span class="dt-main">${e.limp ? '<b>L</b>' : `<b>${fmtRatio(rfiRatio(e))}</b><small>bb</small><span class="dt-amt">${esc(e.amount)}</span>`}${e.iso ? `<span class="dt-iso">v${esc((e.vsLimp || []).join('&'))}</span>` : ''}</span>
       <span class="dt-hand dt-hand-vs">${e.cards.length ? handHTML(e.cards) : ''}${rfiFaced(e) ? `<span class="dt-vs">${esc(rfiVsLabel(e, true))}</span>` : ''}</span>
     </button>`).join('')).join('');
 }
@@ -129,6 +131,7 @@ export function detailHTML(p) {
         ${section({ key: 'app', title: `外見${p.appearance?.trim() && p.appearanceAt ? `<small class="dt-app-at">${ymdShort(p.appearanceAt)} 更新</small>` : ''}`, body: textBody(p.appearance, '未入力'), textField: 'appearance' })}
         ${hasStats(p.stats) ? section({ key: 'vpip', title: 'VPIP / PFR / 3bet / Ft3', body: statsTableHTML(p.stats) }) : ''}
         ${section({ key: 'rfi', title: 'RFI', body: rfiRows(p), addKind: 'rfi', range: { scene: 'rfi' } })}
+        ${p.rfi.some((e) => e.iso) ? section({ key: 'iso', title: 'iso', body: rfiRows(p, true), range: { scene: 'iso' } }) : ''}
         ${section({ key: 'cc', title: 'cc', body: ccRows(p, false), addKind: 'coldcall', range: { scene: 'vsrfi', kind: 'cc' } })}
         ${section({ key: 'cc3', title: '3cc', body: ccRows(p, true), addKind: 'coldcall', three: true, range: { scene: 'vsrfi', kind: '3cc' } })}
         ${section({ key: 'tb', title: '3bet', body: tbRows(p), addKind: 'threebet', range: { scene: 'vsrfi', kind: '3bet' } })}

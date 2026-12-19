@@ -18,6 +18,8 @@ export function openerSide(opener, threeBettor) {
 }
 
 const size = (x) => { const s = fmtRatio(x); return s === '-' ? '?' : s; };
+/** iso の表のポジション：raise した人とリンプした人がみんなブラインドなら bvb、ほかは「その他」 */
+const isoPos = (hero, others) => ([hero, ...others].every(isBlind) ? 'bvb' : 'other');
 
 /** そのプレイヤーの、場面・ポジションに当てはまる記録を集める */
 export function rangeMarks(p, scene, pos) {
@@ -27,12 +29,16 @@ export function rangeMarks(p, scene, pos) {
     if (cell >= 0) out.push({ cell, act, label, at: e.at || null, src });
   };
   if (scene === 'rfi') {
-    for (const e of p.rfi || []) if (e.position === pos) add(e, e.limp ? 1 : 0, e.limp ? 'L' : size(rfiRatio(e)), 'RFI');
+    for (const e of p.rfi || []) if (!e.iso && e.position === pos) add(e, e.limp ? 1 : 0, e.limp ? 'L' : size(rfiRatio(e)), 'RFI');
+  }
+  if (scene === 'iso') {
+    // 計測卓で自動で作った iso（v53〜）。サイズは iso の額が 1bb の何倍か
+    for (const e of p.rfi || []) if (e.iso && isoPos(e.position, e.vsLimp || []) === pos) add(e, 0, size(rfiRatio(e)), 'iso');
   }
   if (scene === 'vs3') {
     // RFIの記録で「3betされた後のアクション」があるもの。サイズは3bet額がオープンの何倍か
     for (const e of p.rfi || []) {
-      if (e.limp || e.vsAct !== '3' || !['r', 'c', 'f'].includes(e.myAct)) continue;
+      if (e.limp || e.iso || e.vsAct !== '3' || !['r', 'c', 'f'].includes(e.myAct)) continue;
       if (openerSide(e.position, e.vsPos) !== pos) continue;
       add(e, { r: 0, c: 1, f: 2 }[e.myAct], e.vsJam ? 'Jam' : size(Number(e.vsAmount) / Number(e.amount)), 'RFI');
     }
@@ -60,8 +66,7 @@ export function rangeMarks(p, scene, pos) {
       case 'vs3': if (h.situation === '4BP+' && h.pfAction === 'o' && openerSide(hero, vil) === pos) ok = true; break;
       case 'iso':
         if (h.situation === 'iso' && h.pfAction === 'o') {
-          const bvb = [hero, ...(h.villainPos || [])].every(isBlind);
-          ok = (bvb ? 'bvb' : 'other') === pos;
+          ok = isoPos(hero, h.villainPos || []) === pos;
         }
         break;
       default: break;
@@ -120,10 +125,11 @@ export function defaultRangePos(p, sceneId, { exclude = [], kind = null } = {}) 
     '3cc': (p.coldcall || []).filter((e) => e.three),
     '3bet': p.threebet || [],
   };
-  const src = sceneId === 'rfi' ? p.rfi || []
+  const src = sceneId === 'rfi' ? (p.rfi || []).filter((e) => !e.iso)
     : sceneId === 'vsrfi' ? (kind ? vsrfi[kind] || [] : [...vsrfi.cc, ...vsrfi['3cc'], ...vsrfi['3bet']])
     : [];
   src.forEach((e) => consider(e.position, e.at));
+  if (sceneId === 'iso') for (const e of p.rfi || []) if (e.iso) consider(isoPos(e.position, e.vsLimp || []), e.at);
   if (best) return best;
   Object.entries(p.ranges || {}).forEach(([k, v]) => { const [s, pos] = k.split(':'); if (s === sceneId) consider(pos, v.updatedAt); });
   return best || sc.find((x) => !exclude.includes(x)) || sc[0];

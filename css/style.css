@@ -1061,3 +1061,6 @@ label.sys-row:active { background: var(--surface2); }
 .info-tk .tk-shop { display: inline-flex; font-size: 11px; padding: 2px 8px; line-height: 1.3; }
 .info-tk .tk-shop b { font-size: 11.5px; }
 .info-tk .tk-shop .tk-q { font-size: 11px; }
+
+/* ===== iso（計測卓の自動の記録。v53〜）：詳細の行にリンプした人の席 ===== */
+.dt-iso { color: var(--muted); font-size: 10.5px; margin-left: 6px; }

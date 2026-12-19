@@ -48,6 +48,8 @@ export const PF_LABEL = { o: 'オリジナル', c: 'コーラー' };
      appearanceAt: number | null,      // 外見を最後に書き換えた日時（v47〜。改行・空白だけの変更では変えない。古いデータは null）
      seatedDay: 'YYYY-MM-DD' | null,   // 同卓ONにした営業日。今日の営業日と一致すればON
      rfi:      [{ id, position, amount, cards:[], rate:{sb,bb,ante}, at }],
+               // iso: true（v53〜）：リンプの後の raise（計測卓の自動の記録だけ）。vsLimp：リンプした人の席。古いデータにはない（iso でない）
+               // position は BB もある（iso のときだけ）。レンジ表は RFI ではなく iso の表に載せる
      coldcall: [{ id, position, villainPos, amount, three, cards:[], rate:{sb,bb,ante}, at }],  // cc：amount は相手のオープン額。three=true なら3cc（amount は相手の3bet額）
      threebet: [{ id, position, villainPos, openAmount, amount, cc, cards:[], rate:{sb,bb,ante}, at, side? }],
                // position：3bet した自分の席、villainPos：オープンした相手の席（どちらも任意）。cc: コール人数(0-9。1以上は sqz)

@@ -533,6 +533,8 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
               const item = data[edit.kind]();
               if (edit.kind === 'threebet' && !item.side) delete entry.side;
               Object.assign(entry, item);
+              // iso（計測卓の自動の記録）はそのまま残す。リンプに直したら iso ではなくなる
+              if (edit.kind === 'rfi' && item.limp) { delete entry.iso; delete entry.vsLimp; }
             }
             else {
               for (const k2 of sections) {

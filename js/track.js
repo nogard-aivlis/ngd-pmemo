@@ -225,6 +225,8 @@ function recTarget(t, who) {
 /**
  * 「次へ」で自動で作る記録（RFI・cc・3cc・3bet）。額が分からないものは作らない。ハンドは空
  *  - リンプした人：RFI の L（SB はそのまま SB の L）
+ *  - リンプの後に raise した人（v53〜）：iso。RFI に iso: true とリンプした人の席 vsLimp を付ける（BB も作る）。
+ *    iso のハンドでは、その後の cc・3bet・3cc は作らない（オープンへの cc・3bet とは場面が違うため）
  *  - オープンした人：RFI（額。3bet・cold 4bet されたら相手の席・額と、その後のアクション）
  *  - オープンの後に call した人：cc（相手＝オープンした人、額＝オープン額）
  *  - 3bet した人：3bet（相手＝オープンした人、オープン額・3bet 額、間で call した人数）
@@ -245,15 +247,18 @@ export function handRecords(t, L = layout(t)) {
   }
   if (f.open == null) return out;
   const open = amtOf(t, f.open), op = pos(f.open);
-  if (open && RFI_POS.includes(op)) {
+  const iso = f.limpers.length > 0;
+  if (open && (iso || RFI_POS.includes(op))) {
     const vsSeat = f.four ?? f.three;
     const myAct = f.three != null && RESP.includes(t.resp?.[f.open]) ? t.resp[f.open] : null;
     out.push({ seat: f.open, kind: 'rfi', item: {
       position: op, limp: false, amount: open, cards: [], rate: { ...rate },
       vsPos: vsSeat != null ? pos(vsSeat) : null, vsAct: f.four != null ? 'c4' : f.three != null ? '3' : null,
       myAct, vsJam: false, vsAmount: vsSeat != null ? amtOf(t, vsSeat) : null,
+      ...(iso ? { iso: true, vsLimp: f.limpers.map(pos) } : {}),
     } });
   }
+  if (iso) return out;
   if (open) {
     for (const i of f.callers) out.push({ seat: i, kind: 'coldcall', item: { position: pos(i), villainPos: vil(pos(i), op), amount: open, three: false, cards: [], rate: { ...rate } } });
   }
