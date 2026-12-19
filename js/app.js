@@ -1,5 +1,5 @@
 // 起動・画面全体の制御
-import { state, load, subscribe, startDayWatcher, findPlayer, toggleSeated, deletePlayer, replaceState, commit } from './store.js';
+import { state, load, subscribe, startDayWatcher, findPlayer, toggleSeated, deletePlayer, replaceState, commit, markSize } from './store.js';
 import { detailHTML } from './views/detail.js';
 import { listPaneHTML } from './views/list.js';
 import { openFilterSheet } from './views/filter.js';
@@ -31,6 +31,8 @@ function detailPaneHTML() {
 
 let lastDetailId = null;
 function render() {
+  // 計測卓のマーカーの大きさ（バックアップの読み込みなどで変わっても合わせる。v55〜）
+  document.documentElement.style.setProperty('--tk-mk', `${markSize()}px`);
   // スクロール位置を保持して再描画（詳細の各セクションも個別に保持）
   const listScroll = document.getElementById('list')?.scrollTop ?? 0;
   const tabsScroll = document.getElementById('tabs')?.scrollLeft ?? 0;

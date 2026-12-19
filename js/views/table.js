@@ -1,11 +1,11 @@
 // 計測卓の画面：卓のまわりに席を並べ、タップでプリフロップの最初のアクションを入れて「次へ」で数える
 // 計算と卓の操作は js/track.js
-import { state, commit, findPlayer, isSeated, affName } from '../store.js';
+import { state, commit, findPlayer, isSeated, affName, markSize } from '../store.js';
 import { esc, fmtRatio, rateLabel, compareRate, rakeLines } from '../format.js';
 import { cardHTML } from '../cards.js';
 import { icon, dealerSVG } from '../icons.js';
 import { openSheet, toast, confirmDialog, pushLayer, dropLayer } from '../ui.js';
-import { ensureTable, layout, actOf, cycleAct, nextHand, undoHand, seatName, UNDO_MAX, sit, sitAnon, leave, setAway, setButton, anonToPlayer, resize, resetTable, statRates, myLabel, isTmp, tmpCount, applyScan, raiseFlow, tableRate, setTableRate, currentHand, handSummary, myName, tableShop, setTableShop, setTableSet } from '../track.js';
+import { splitMarks, ensureTable, layout, actOf, cycleAct, nextHand, undoHand, seatName, UNDO_MAX, sit, sitAnon, leave, setAway, setButton, anonToPlayer, resize, resetTable, statRates, myLabel, isTmp, tmpCount, applyScan, raiseFlow, tableRate, setTableRate, currentHand, handSummary, myName, tableShop, setTableShop, setTableSet } from '../track.js';
 import { openCardPicker } from './cardPicker.js';
 import { infoButtonHTML } from './info.js';
 import { openEditor } from './editor.js';
@@ -32,6 +32,13 @@ function tmpBadge(t, s) {
   return `<span class="tk-tmp-tag">${txt}</span>`;
 }
 
+/** 分割マーカー（v55〜）：プレイヤーだけ。今の卓のレートの記録で判定。位置は layout で決める（D・コイン・札などに重ならないところ） */
+function marksHTML(t, s) {
+  if (s?.kind !== 'player') return '';
+  const m = splitMarks(findPlayer(s.id), tableRate(t));
+  return m.length ? `<span class="tk-mk" aria-label="分割あり ${m.join('・')}">${m.map((c) => `<i class="tk-mk-${c}">${c}</i>`).join('')}</span>` : '';
+}
+
 function seatHTML(t, i, L) {
   const s = t.seats[i];
   const no = `<i class="tk-no">${i + 1}</i>`;
@@ -39,14 +46,14 @@ function seatHTML(t, i, L) {
   if (!s) return `<button class="tk-seat is-empty" data-seat="${i}">${no}<span>空席 ＋</span></button>`;
   if (s.away) {
     return `<button class="tk-seat is-away ${s.kind === 'me' ? 'is-me' : ''} ${tmp}" data-seat="${i}">
-      <span class="tk-r1">${no}<b>${esc(shortName(s))}</b></span><span class="tk-r2"><em class="tk-pos"></em><span class="tk-act tk-a-away">離席</span></span>${tmpBadge(t, s)}</button>`;
+      <span class="tk-r1">${no}<b>${esc(shortName(s))}</b></span><span class="tk-r2"><em class="tk-pos"></em><span class="tk-act tk-a-away">離席</span></span>${tmpBadge(t, s)}${marksHTML(t, s)}</button>`;
   }
   const pos = L.labels[i] || '';
   const a = L.ok ? actOf(t, i, L) : null;
   return `<button class="tk-seat ${a ? `tk-s-${a}` : ''} ${s.kind === 'me' ? 'is-me' : ''} ${tmp}" data-seat="${i}">
     <span class="tk-r1">${no}<b>${esc(shortName(s))}</b></span>
     <span class="tk-r2"><em class="tk-pos">${esc(pos)}</em>${a ? `<span class="tk-act tk-a-${a}">${ACT_TEXT[a]}</span>` : ''}</span>
-    ${tmpBadge(t, s)}
+    ${tmpBadge(t, s)}${marksHTML(t, s)}
   </button>`;
 }
 
@@ -80,6 +87,13 @@ const PAD_KEYS = ['7', '8', '9', '4', '5', '6', '1', '2', '3', '00', '0', 'del']
 
 // 開いている計測卓を閉じる関数（2画面表示で、左の一覧からプレイヤーを開いたときに閉じる）
 let closeCurrent = null;
+let relayoutCurrent = null; // 開いている卓の置き直し（マーカーの大きさを変えたとき）
+
+/** マーカーの大きさを画面に反映する（CSS の --tk-mk）。卓が開いていれば置き場所も決め直す */
+export function applyMarkSize() {
+  document.documentElement.style.setProperty('--tk-mk', `${markSize()}px`);
+  relayoutCurrent?.();
+}
 let scanCurrent = null; // 開いている卓で画像を読み取る関数
 export const isTableOpen = () => !!closeCurrent;
 export function closeTable() { closeCurrent?.(); }
@@ -231,6 +245,18 @@ const statsHead = (stats) => {
     ${box(r.vpip, 'VPIP', r.v, r.h)}${box(r.pfr, 'PFR', r.p, r.h)}
     ${box(r.tb, '3bet', r.t, r.to)}${box(r.ft3, 'Ft3', r.ff, r.fo)}<div><b>${r.hands}</b><em class="tk-st-frac">&nbsp;</em><small>ハンド</small></div></div>`;
 };
+/** 長押しの詳細：所属・タグ・特徴（v55〜。ユーザー指定・B 案。プレイヤーだけ） */
+const profileHead = (s) => {
+  if (s?.kind !== 'player') return '';
+  const p = findPlayer(s.id);
+  if (!p) return '';
+  const chips = [
+    ...p.affiliationIds.map((id) => `<span class="chip chip-aff">${esc(affName(id))}</span>`),
+    ...state.tags.filter((tg) => p.tagIds.includes(tg.id)).map((tg) => `<span class="chip chip-tag">${esc(tg.name)}</span>`),
+  ].join('');
+  const traits = (p.traits || []).filter((x) => x.trim());
+  return `${chips ? `<div class="chips tk-m-chips">${chips}</div>` : ''}${traits.length ? `<ul class="traits tk-m-traits">${traits.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}`;
+};
 const statsOfSeat = (t, s) => (s.kind === 'me' ? state.me.stats : s.kind === 'anon' ? t.anons[s.aid]?.stats : findPlayer(s.id)?.stats) || {};
 const fullName = (s) => {
   if (s.kind === 'me') return myLabel();
@@ -298,15 +324,26 @@ function freePlayers(t, seatedOnly) {
 }
 const playerRow = (p) => ({ v: `p:${p.id}`, html: `${isSeated(p) ? '<b class="pp-star">★</b>' : ''}${esc(p.name)}`, sub: p.affiliationIds.map(affName).join('・') });
 
+/** 今の時刻「21:35」（v55〜。卓の左上） */
+const clockText = () => { const d = new Date(); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+
 export function openTable({ onToggle, scan: scanBlob = null, openDetail = null } = {}) {
   if (closeCurrent) { if (scanBlob) scanCurrent?.(scanBlob); return; }
   let padLayer = null; // 小さな数字入力の「戻る」用のレイヤー（卓を閉じるときに外す）
+  let clockTimer = null;
   openSheet({
     kind: 'page',
     cls: 'tk-overlay', // 2画面表示では右側だけに出す（左は1画面のときと同じ動き）
-    onClose: () => { closeCurrent = null; scanCurrent = null; if (padLayer) { dropLayer(padLayer); padLayer = null; } onToggle?.(); },
+    onClose: () => { closeCurrent = null; relayoutCurrent = null; scanCurrent = null; clearInterval(clockTimer); if (padLayer) { dropLayer(padLayer); padLayer = null; } onToggle?.(); },
     render(el, close) {
       closeCurrent = close;
+      document.documentElement.style.setProperty('--tk-mk', `${markSize()}px`);
+      // 時刻は10秒ごとに書き直す（卓を閉じたら止める）
+      clockTimer = setInterval(() => {
+        if (!el.isConnected) { clearInterval(clockTimer); return; }
+        const c = el.querySelector('.tk-clock');
+        if (c && c.textContent !== clockText()) c.textContent = clockText();
+      }, 10000);
       setTimeout(() => onToggle?.(), 0);
       let ro = null;
       let bottomSeat = 4; // 一番下（手前）に置いた席
@@ -363,7 +400,7 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
               <button class="tk-rate" data-act="rate" aria-label="レートを切り替える">${rate ? esc(rateLabel(rate)) : 'レート'} ▾</button>
               <button class="tk-board" data-act="board" aria-label="ボードを入力">${[0, 1, 2, 3, 4].map((k) => cardHTML(t.board[k])).join('')}</button>
             </div>
-            <div class="tk-hands">今日 ${t.hands}ハンド</div>
+            <div class="tk-hands"><b class="tk-clock">${clockText()}</b>今日 ${t.hands}ハンド</div>
             <button class="tk-hh" data-act="hh" aria-label="HHを入力"><span class="hh-btn"><span>HH</span></span>入力</button>
             <button class="tk-cam" data-act="cam" aria-label="スクショから名前を読み取る">${icon.camera}</button>
             ${t.button == null ? '<div class="tk-hint">席を長押しして「ここをボタンにする」でボタンの位置を決めてください</div>' : ''}
@@ -391,6 +428,7 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
         ro.observe(el.querySelector('#tk-stage'));
       };
 
+      relayoutCurrent = () => place(ensureTable());
       /** 席・ディーラー・ボタン・コインを卓のまわりに置く。自分の席（いなければ5番）を一番下に */
       const place = (t) => {
         const stage = el.querySelector('#tk-stage');
@@ -449,13 +487,43 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
           let x, y;
           if (dy > 0.55) { y = p.y - ph / 2; x = p.x <= cx ? p.x + SEAT_W / 2 + 4 : p.x - SEAT_W / 2 - 4 - pw; }
           else if (dy < -0.55) {
-            y = p.y - SEAT_H / 2 - 3 - ph; x = p.x - pw / 2;
+            // 分割マーカーがある席は、その上に出す（v55〜）
+            const mk = stage.querySelector(`.tk-seat[data-seat="${n.dataset.pill}"] .tk-mk`);
+            y = p.y - SEAT_H / 2 - 3 - ph - (mk ? mk.offsetHeight + 2 : 0); x = p.x - pw / 2;
             // 一番上の席で上にはみ出す（上の帯に隠れる）ときは席の横。右上の HH 入力のボタンを避けて、なるべく左に出す（v54〜）
             if (y < 2) { y = Math.max(2, p.y - ph / 2); x = p.x >= cx - SEAT_W / 2 ? p.x - SEAT_W / 2 - 4 - pw : p.x + SEAT_W / 2 + 4; }
           }
           else { y = p.y + SEAT_H / 2 + 3; x = p.x - pw / 2; }
           n.style.left = `${clampX(x, pw)}px`; n.style.top = `${y}px`;
         });
+        // 分割マーカー：席の上辺の上。D・コイン・札・ディーラー・ほかの席・右上のボタンに重ならない位置を選ぶ（v55〜。AI 判断）
+        // 候補：上の中央 → 外側寄せ → 内側寄せ → 外側にはみ出す。上がはみ出す・全部重なるときは上辺に半分重ねて同じ順
+        const sr = stage.getBoundingClientRect();
+        const rectOf = (node) => { const r = node.getBoundingClientRect(); return { l: r.left - sr.left, t: r.top - sr.top, r: r.right - sr.left, b: r.bottom - sr.top }; };
+        const marks = [...stage.querySelectorAll('.tk-mk')];
+        if (marks.length) {
+          const obst = [...stage.querySelectorAll('.tk-dbtn, .tk-coins, .tk-pill, .tk-dealer-wrap, .tk-hh, .tk-cam, .tk-hands, .tk-tmp-tag')].map(rectOf);
+          const seatRects = [...stage.querySelectorAll('.tk-seat')].map((node) => ({ i: Number(node.dataset.seat), ...rectOf(node) }));
+          marks.forEach((mk) => {
+            const i = Number(mk.closest('.tk-seat').dataset.seat);
+            const p = at[i];
+            if (!p) return;
+            const mw = mk.offsetWidth, mh = mk.offsetHeight;
+            const L0 = p.x - SEAT_W / 2, R0 = p.x + SEAT_W / 2, T0 = p.y - SEAT_H / 2;
+            const outerLeft = p.x <= cx;
+            const xs = [p.x - mw / 2, outerLeft ? L0 + 2 : R0 - 2 - mw, outerLeft ? R0 - 2 - mw : L0 + 2, outerLeft ? L0 - mw / 2 : R0 - mw / 2];
+            const others = [...obst, ...seatRects.filter((r) => r.i !== i)];
+            const free = (x, y) => {
+              if (x < 0 || y < 0 || x + mw > w) return false;
+              const b = { l: x - 1, t: y - 1, r: x + mw + 1, b: y + mh + 1 };
+              return !others.some((o) => !(o.r < b.l || o.l > b.r || o.b < b.t || o.t > b.b));
+            };
+            let pos = null;
+            for (const y of [T0 - mh - 2, T0 - mh / 2]) { const x = xs.find((xx) => free(xx, y)); if (x != null) { pos = { x, y }; break; } }
+            if (!pos) pos = { x: xs[0], y: T0 - mh / 2 };
+            mk.style.left = `${pos.x - L0 - 2}px`; mk.style.top = `${pos.y - T0 - 2}px`; // 席の枠（2px）の内側が基準
+          });
+        }
         // 小さな数字入力：押した席と反対側（ずらしたらその位置）
         const pad = stage.querySelector('.tk-pad');
         if (pad) {
@@ -526,7 +594,7 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
         pickSheet({
           title: fullName(s),
           sub: `${i + 1}番${L.labels[i] ? `・${L.labels[i]}` : ''}${s.away ? '・一時離席中' : ''}`,
-          head: statsHead(statsOfSeat(t, s)),
+          head: profileHead(s) + statsHead(statsOfSeat(t, s)),
           rows,
           onPick: (v) => onSeatPick(i, v),
         });

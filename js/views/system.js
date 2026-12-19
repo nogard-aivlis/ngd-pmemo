@@ -1,5 +1,6 @@
 // システム画面
-import { state, commit, businessDay, isRegAff, isRegName } from '../store.js';
+import { state, commit, businessDay, isRegAff, isRegName, MARK_SIZES, markSize } from '../store.js';
+import { applyMarkSize } from './table.js';
 import { esc, rateLabel, compareRate } from '../format.js';
 import { icon } from '../icons.js';
 import { openSheet, confirmDialog, promptDialog, toast } from '../ui.js';
@@ -63,6 +64,17 @@ export function openSystem() {
       </div>
     </div>
     <div class="sys-group">
+      <div class="sys-row sys-row-static">
+        <span>計測卓のマーカーの大きさ<small>分割ある人の R・I・O・B の丸</small></span>
+        <div class="stepper">
+          <button data-act="mk" data-v="-1" aria-label="小さく" ${markSize() <= MARK_SIZES[0] ? 'disabled' : ''}>−</button>
+          <span class="stepper-val">${markSize()}px</span>
+          <button data-act="mk" data-v="1" aria-label="大きく" ${markSize() >= MARK_SIZES[MARK_SIZES.length - 1] ? 'disabled' : ''}>＋</button>
+        </div>
+      </div>
+      ${markSampleHTML()}
+    </div>
+    <div class="sys-group">
       <button class="sys-row" data-act="backup"><span>バックアップ${backupDue() ? '<i class="alert-dot"></i>' : ''}<small>最終：${fmtDateTime(state.settings.lastBackupAt)}</small></span><em>書き出し・読み込み</em>${icon.chevron}</button>
     </div>
     <div class="sys-group">
@@ -88,10 +100,29 @@ export function openSystem() {
         draw();
         break;
       }
+      case 'mk': {
+        const n = MARK_SIZES.indexOf(markSize()) + Number(b.dataset.v);
+        if (n < 0 || n >= MARK_SIZES.length) return;
+        state.settings.markSize = MARK_SIZES[n];
+        commit();
+        applyMarkSize();
+        draw();
+        break;
+      }
       case 'backup': openBackup(draw); break;
       case 'me': openMe(draw); break;
     }
   });
+}
+
+/** マーカーの見本：計測卓と同じ席の形に、今の大きさのマーカー（見るだけ。名前はユーザー指定。卓と同じく先頭2文字） */
+function markSampleHTML() {
+  const seat = (no, name, pos, act, marks) => `<div class="tk-seat ${act === 'R' ? 'tk-s-r' : ''}">
+    <span class="tk-r1"><i class="tk-no">${no}</i><b>${[...name].slice(0, 2).join('')}</b></span>
+    <span class="tk-r2"><em class="tk-pos">${pos}</em><span class="tk-act tk-a-${act === 'R' ? 'r' : 'f'}">${act}</span></span>
+    <span class="tk-mk">${marks.map((c) => `<i class="tk-mk-${c}">${c}</i>`).join('')}</span>
+  </div>`;
+  return `<div class="sys-mk-sample" aria-hidden="true">${seat(3, 'ノガード', 'CO', 'R', ['R'])}${seat(6, 'アイヴリス', 'BB', 'F', ['R', 'I', 'O', 'B'])}</div>`;
 }
 
 // ---------- 自分（名前と、計測卓で数えた自分の数字） ----------

@@ -1070,3 +1070,27 @@ label.sys-row:active { background: var(--surface2); }
 
 /* ===== %スライダー：call は raise 込みの%（v54〜） ===== */
 .rg-sl-label small { display: block; font-size: 10px; line-height: 1.1; }
+
+/* ===== 計測卓の分割マーカー（v55〜）：席の上に小さい丸。R＝鮮やかな赤、I・O・B＝紺（明るさも差を付ける）。位置は table.js の layout ===== */
+.tk-mk { position: absolute; left: 0; top: -16px; display: flex; gap: 2px; pointer-events: none; z-index: 2; }
+.tk-mk i { --mk: var(--tk-mk, 12px); width: var(--mk); height: var(--mk); border-radius: 50%; font-style: normal; font-weight: 800; font-size: calc(var(--mk) * 0.7); line-height: var(--mk); text-align: center; color: #fff; box-shadow: 0 1px 2px #000c; font-family: system-ui, sans-serif; }
+.tk-mk-R { background: #ff1f3d; }
+.tk-mk-I, .tk-mk-O, .tk-mk-B { background: #3949ab; box-shadow: inset 0 0 0 1px #9fa8da, 0 1px 2px #000c; }
+
+/* ===== 計測卓の時刻（v55〜）：左上、「今日 Nハンド」の前 ===== */
+.tk-hands { top: 4px; }
+.tk-clock { font-size: 17px; color: var(--text); margin-right: 8px; font-variant-numeric: tabular-nums; }
+
+/* ===== 席の長押しメニュー：所属・タグ・特徴（v55〜） ===== */
+.tk-m-chips { margin: -4px 0 8px; }
+.tk-m-traits { margin: 0 0 10px; }
+
+/* システム：計測卓のマーカーの大きさの見本（v55〜） */
+.sys-mk-sample { display: flex; justify-content: center; gap: 22px; padding: 22px 12px 12px; margin: 0 10px 10px; border-radius: 12px; background: radial-gradient(#1f5a3a, #123826); }
+.sys-mk-sample .tk-seat { position: relative; transform: none; flex: none; }
+.sys-mk-sample .tk-mk { left: 2px; top: calc(-1 * var(--tk-mk, 12px) - 4px); }
+.stepper button:disabled { opacity: .3; }
+/* インフォメーション：マーカーと時刻の見本（v55〜） */
+.info-tk .tk-mk { position: static; }
+.info-tk .tk-hands { position: static; font-size: 11px; }
+.info-tk .tk-clock { font-size: 13px; }

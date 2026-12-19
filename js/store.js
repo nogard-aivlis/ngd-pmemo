@@ -73,7 +73,8 @@ export const PF_LABEL = { o: 'オリジナル', c: 'コーラー' };
    me:    { name, stats, appNames },   // 自分（計測卓で自分も数える。stats はプレイヤーと同じ形。appNames はプレイヤーと同じ）
    table: 計測卓の状態（js/track.js の newTable() を参照。営業日が変わったら作り直す） | null
    settings: { dayStartHour, tagFilter:[tagId...], lastBackupAt, backupNotify,
-               rangeView:'flat'|'step'|'tilt'（統合レンジ表の表示：平面・段差・斜め） }
+               rangeView:'flat'|'step'|'tilt'（統合レンジ表の表示：平面・段差・斜め）,
+               markSize:10〜14（計測卓の分割マーカーの丸の大きさ px。v55〜） }
    lastBackupAt：最後に「共有して保存」した時刻（ダウンロードは数えない）
  }
  カードは "As" "Td" "8h" "3c" の形式（ランク + スート s/h/d/c）
@@ -107,7 +108,7 @@ export function defaultState() {
     history: [],
     me: { name: '自分', stats: {}, appNames: [] },
     table: null,
-    settings: { dayStartHour: 5, tagFilter: [], lastBackupAt: null, backupNotify: false, rangeView: 'flat' },
+    settings: { dayStartHour: 5, tagFilter: [], lastBackupAt: null, backupNotify: false, rangeView: 'flat', markSize: 12 },
   };
 }
 
@@ -175,12 +176,18 @@ export function cleanAppNames(list) {
   return out;
 }
 
+/** 計測卓の分割マーカー（R・I・O・B）の丸の大きさ（px）。システム画面で選ぶ（v55〜） */
+export const MARK_SIZES = [10, 11, 12, 13, 14];
+export const markSize = () => (MARK_SIZES.includes(state.settings?.markSize) ? state.settings.markSize : 12);
+
 export function migrate(raw) {
   const d = defaultState();
   const s = { ...d, ...raw, settings: { ...d.settings, ...(raw?.settings || {}) } };
   // v38 で廃止した表示設定（同卓者のみ表示・並び替え）。古いデータ・バックアップに残っていても消す
   delete s.settings.seatedOnly;
   delete s.settings.sort;
+  // v55：計測卓のマーカーの大きさ。ない・範囲外なら 12px
+  s.settings.markSize = MARK_SIZES.includes(Number(s.settings.markSize)) ? Number(s.settings.markSize) : 12;
   s.players = (s.players || []).map((p) => ({
     affiliationIds: [], tagIds: [], traits: ['', '', ''], appearance: '', memo: '',
     seatedDay: null, rfi: [], coldcall: [], threebet: [], hh: [], ranges: {}, stats: {}, createdAt: null, updatedAt: null,

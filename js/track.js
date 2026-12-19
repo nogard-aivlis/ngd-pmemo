@@ -1,7 +1,7 @@
 // 計測卓：席・ボタン・プリフロップの最初のアクションから VPIP / PFR / 3bet を数える
 // 画面は views/table.js。ここは計算と卓の操作、計測の表示用の文字・表（commit は呼ぶ側で行う）
-import { state, businessDay, findPlayer, cleanAppNames, uid, useRate, seatOk, POSITIONS, findRakeSet, shopAff, isRegAff } from './store.js';
-import { esc } from './format.js';
+import { state, businessDay, findPlayer, cleanAppNames, uid, useRate, seatOk, POSITIONS, findRakeSet, shopAff, isRegAff, tbSide } from './store.js';
+import { esc, fmtRatio } from './format.js';
 import { hasSame } from './dedup.js';
 
 export const UNDO_MAX = 5;
@@ -724,6 +724,38 @@ export function statsTableHTML(stats) {
     <thead><tr><th></th><th>VPIP</th><th>PFR</th><th>3bet</th><th>Ft3</th><th>ハンド</th></tr></thead>
     <tbody>${row('全体', statRates(stats), 'st-all')}${rows.map(({ pos, r }) => row(pos, r)).join('')}</tbody>
   </table>`;
+}
+
+/**
+ * 分割マーカー（v55〜。ユーザー指定）：計測卓の席の上に出す印
+ *  - R：RFI で、同じレート・同じポジションにサイズが2種類以上（リンプも1つのサイズ。iso は除く。店舗は見ない）
+ *  - I / O / B：3bet で、同じレート・同じ位置関係（IP・OOP・bvb）に倍率が2種類以上
+ * 倍率は小数1桁で比べる（簡易表示と同じ）。戻り値は ['R', 'I', 'O', 'B'] のうち当てはまるもの（この順）
+ * rate を渡すと、そのレートの記録だけで判定する（計測卓は今の卓のレート。ユーザー指定）
+ */
+export function splitMarks(p, rate = null) {
+  if (!p) return [];
+  const rk = (r) => `${Number(r?.sb) || 0}-${Number(r?.bb) || 0}-${Number(r?.ante) || 0}`;
+  const only = rate ? rk(rate) : null;
+  const atRate = (list) => (only ? (list || []).filter((e) => rk(e.rate) === only) : (list || []));
+  const r1 = (x) => (Number.isFinite(x) && x > 0 ? fmtRatio(x) : null);
+  const multi = (list, key, size) => {
+    const m = new Map();
+    for (const e of list) {
+      const k = key(e), v = size(e);
+      if (k == null || v == null) continue;
+      if (!m.has(k)) m.set(k, new Set());
+      m.get(k).add(v);
+    }
+    return [...m.values()].some((x) => x.size > 1);
+  };
+  const out = [];
+  if (multi(atRate(p.rfi).filter((e) => !e.iso), (e) => (e.position ? `${rk(e.rate)}|${e.position}` : null),
+    (e) => (e.limp ? 'L' : r1(Number(e.amount) / Number(e.rate?.bb))))) out.push('R');
+  for (const [side, ch] of [['IP', 'I'], ['OOP', 'O'], ['bvb', 'B']]) {
+    if (multi(atRate(p.threebet).filter((e) => tbSide(e) === side), (e) => rk(e.rate), (e) => r1(Number(e.amount) / Number(e.openAmount)))) out.push(ch);
+  }
+  return out;
 }
 
 /** 自分の名前（初期値は「自分」） */
