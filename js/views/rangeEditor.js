@@ -111,17 +111,19 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
   const cellClass = (i) => { const v = effAt(i); return v ? `is-set ${Number(cells[i]) ? '' : 'is-inh'}` : ''; };
 
   // %スライダー：選んでいるペンのアクションを、強い順の上位（foldは下位）から塗る
+  // call は raise 込みの%（raise のマスはそのまま残し、上回った分だけ call を足す。v54〜。ユーザー指定）
   const penPercent = () => {
     if (pen > 2) return 0;
+    const mask = pen === 1 ? ACT_BITS[0] | ACT_BITS[1] : ACT_BITS[pen];
     let c = 0;
-    cells.forEach((v, i) => { if (Number(v) & ACT_BITS[pen]) c += combos(i); });
+    cells.forEach((v, i) => { if (Number(v) & mask) c += combos(i); });
     return Math.round(((c / 1326) * 100) / 5) * 5;
   };
   const sliderHTML = () => {
     const off = pen > 2;
     const v = penPercent();
     return `<div class="rg-slider ${off ? 'is-off' : ''}">
-      <span class="rg-sl-label">${off ? '%で塗る' : `${pen === 2 ? '下位' : '上位'}<b id="rg-sl-v">${v}%</b>`}</span>
+      <span class="rg-sl-label">${off ? '%で塗る' : `${pen === 2 ? '下位' : pen === 1 ? '<small>raise込み</small>上位' : '上位'}<b id="rg-sl-v">${v}%</b>`}</span>
       <input type="range" id="rg-sl" min="0" max="100" step="5" value="${v}" ${off ? 'disabled' : ''} aria-label="レンジを%で塗る">
     </div>`;
   };
@@ -300,7 +302,10 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
         const sel = topCells(pct, pen === 2);
         cells = slBase.map((v, i) => {
           const n = Number(v);
-          if (sel.has(i)) return String(n & bit ? n : bit); // 範囲内：すでにそのアクションがあるマスはそのまま、ないマスはそのアクションだけに
+          if (sel.has(i)) {
+            if (pen === 1 && n & ACT_BITS[0]) return String(n); // call：raise のマスは上書きしない（強いハンドは強いアクション）
+            return String(n & bit ? n : bit); // 範囲内：すでにそのアクションがあるマスはそのまま、ないマスはそのアクションだけに
+          }
           return String(n & ~bit); // 範囲外：そのアクションを外す
         });
         for (let i = 0; i < CELLS; i++) paintCell(i);

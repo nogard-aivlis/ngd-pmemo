@@ -114,12 +114,19 @@ export function actOf(t, i, L = layout(t)) {
   return a;
 }
 
-/** タップでアクションを切り替える：fold → raise → call → fold（最後に動く強制ベットの席は check → raise → call → fold → check。v46〜） */
+/**
+ * タップでアクションを切り替える：fold → raise → call → fold（最後に動く強制ベットの席は check → raise → call → fold → check。v46〜）
+ * アクション順で前に raise がある席（オープンを受けた人）は fold → call → raise → fold（最後に動く強制ベットの席も同じ。check は fold として扱う。v54〜。ユーザー指定）
+ */
 export function cycleAct(t, i) {
   const L = layout(t);
   if (!L.labels[i]) return;
-  const seq = i === L.big ? ['x', 'r', 'c', 'f'] : ['f', 'r', 'c'];
-  const cur = rawAct(t, i, L);
+  const k = L.order.indexOf(i);
+  const facing = L.order.some((j, n) => n < k && rawAct(t, j, L) === 'r');
+  let cur = rawAct(t, i, L);
+  let seq;
+  if (facing) { seq = ['f', 'c', 'r']; if (cur === 'x') cur = 'f'; }
+  else seq = i === L.big ? ['x', 'r', 'c', 'f'] : ['f', 'r', 'c'];
   t.acts[i] = seq[(Math.max(0, seq.indexOf(cur)) + 1) % seq.length];
 }
 

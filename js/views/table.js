@@ -222,13 +222,14 @@ function shopHTML(t) {
   return `<button class="tk-shop" data-act="shop" aria-label="店舗・レーキを変える"><b>${esc(sh.aff.name)}</b>${lines.length ? lines.map((l) => `<span>${esc(l)}</span>`).join('') : '<span class="tk-q">レーキ ?</span>'}</button>`;
 }
 
-/** 長押しの詳細：VPIP・PFR・3bet・Ft3・ハンド数 */
+/** 長押しの詳細：VPIP・PFR・3bet・Ft3・ハンド数。割合の下に分子/分母（v54〜。ユーザー指定） */
 const statsHead = (stats) => {
   const r = statRates(stats);
   const f = (x) => (x == null ? '-' : x);
+  const box = (v, label, a, b) => `<div><b>${f(v)}</b><em class="tk-st-frac">${b ? `${a}/${b}` : '-'}</em><small>${label}</small></div>`;
   return `<div class="tk-st">
-    <div><b>${f(r.vpip)}</b><small>VPIP</small></div><div><b>${f(r.pfr)}</b><small>PFR</small></div>
-    <div><b>${f(r.tb)}</b><small>3bet</small></div><div><b>${f(r.ft3)}</b><small>Ft3</small></div><div><b>${r.hands}</b><small>ハンド</small></div></div>`;
+    ${box(r.vpip, 'VPIP', r.v, r.h)}${box(r.pfr, 'PFR', r.p, r.h)}
+    ${box(r.tb, '3bet', r.t, r.to)}${box(r.ft3, 'Ft3', r.ff, r.fo)}<div><b>${r.hands}</b><em class="tk-st-frac">&nbsp;</em><small>ハンド</small></div></div>`;
 };
 const statsOfSeat = (t, s) => (s.kind === 'me' ? state.me.stats : s.kind === 'anon' ? t.anons[s.aid]?.stats : findPlayer(s.id)?.stats) || {};
 const fullName = (s) => {
@@ -447,7 +448,11 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
           const pw = n.offsetWidth, ph = n.offsetHeight, dy = (p.y - cy) / ry;
           let x, y;
           if (dy > 0.55) { y = p.y - ph / 2; x = p.x <= cx ? p.x + SEAT_W / 2 + 4 : p.x - SEAT_W / 2 - 4 - pw; }
-          else if (dy < -0.55) { y = p.y - SEAT_H / 2 - 3 - ph; x = p.x - pw / 2; }
+          else if (dy < -0.55) {
+            y = p.y - SEAT_H / 2 - 3 - ph; x = p.x - pw / 2;
+            // 一番上の席で上にはみ出す（上の帯に隠れる）ときは席の横。右上の HH 入力のボタンを避けて、なるべく左に出す（v54〜）
+            if (y < 2) { y = Math.max(2, p.y - ph / 2); x = p.x >= cx - SEAT_W / 2 ? p.x - SEAT_W / 2 - 4 - pw : p.x + SEAT_W / 2 + 4; }
+          }
           else { y = p.y + SEAT_H / 2 + 3; x = p.x - pw / 2; }
           n.style.left = `${clampX(x, pw)}px`; n.style.top = `${y}px`;
         });
@@ -456,7 +461,9 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
         if (pad) {
           const pw = pad.offsetWidth, ph = pad.offsetHeight;
           const p = at[Number(pad.dataset.pad)] || { x: cx, y: cy };
-          const pos = padPos || { x: p.x < cx ? w - pw - 6 : 6, y: p.y - ph / 2 };
+          // 上の方の席は、席と札が隠れないよう席より下に出す（v54〜。AI 判断）
+          const top = (p.y - cy) / ry < -0.55;
+          const pos = padPos || { x: p.x < cx ? w - pw - 6 : 6, y: top ? p.y + SEAT_H / 2 + 8 : p.y - ph / 2 };
           pad.style.left = `${Math.min(Math.max(0, pos.x), Math.max(0, w - pw))}px`;
           pad.style.top = `${Math.min(Math.max(0, pos.y), Math.max(0, h - ph))}px`;
         }
@@ -671,7 +678,9 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
           if (!s || s.away) { seatMenu(i); return; } // 空席・一時離席はメニュー
           if (!layout(t).ok) { say(t.button == null ? '先にボタンの位置を決めてください（席を長押し）' : '参加している人が2人以上必要です'); return; }
           cycleAct(t, i);
-          save();
+          // raise にして額がまだなら、すぐに小さな数字入力を開く（v54〜。ユーザー指定。札が出る席＝オープン・3bet・cold 4bet だけ）
+          if (t.acts[i] === 'r' && !(Number(t.amts?.[i]) > 0) && pillNeeds(t, layout(t)).some((n) => n.seat === i)) { commit(); openPad(i); }
+          else save();
           return;
         }
         const b = e.target.closest('[data-act]');
