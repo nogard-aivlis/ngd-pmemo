@@ -1226,3 +1226,58 @@ label.sys-row:active { background: var(--surface2); }
 .sys-tabs { padding-top: 8px; }
 .sys-tabs .alert-dot { margin-left: 5px; vertical-align: 1px; }
 .sys-head-ver { flex: none; font-size: 12px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 2px; }
+
+/* ===== インフォメーション：はじめに（手順と画面の見本。v63〜） ===== */
+.gd-lead { margin-bottom: 12px; }
+.gd-step h2 { display: flex; align-items: center; gap: 8px; }
+.gd-no { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #ffc23d; color: #111; font-size: 12px; font-weight: 800; }
+.gd-ol { margin: 0 0 10px; padding: 0 4px 0 22px; font-size: 13px; line-height: 1.65; color: #c3cad4; }
+.gd-ol li { margin-bottom: 3px; }
+.gd-ol b { color: var(--text); }
+.gd-note { margin: 0 0 10px; padding: 0 4px; font-size: 12px; line-height: 1.6; color: var(--muted); }
+.gd-screen { position: relative; margin: 0 4px 10px; border: 1px solid #5a6678; border-radius: 12px; background: var(--bg); overflow: hidden; pointer-events: none; user-select: none; }
+.gd-screen .page-bar { min-height: 44px; padding: 4px 10px 4px 4px; }
+.gd-screen .tabs { padding-bottom: 6px; }
+.gd-pad { padding: 10px 10px 2px; }
+.gd-screen .sys-group { margin-bottom: 8px; }
+/* 押す所：黄色の太い枠（明るさで目立たせる） */
+.gd-hl { display: inline-block; position: relative; outline: 2.5px solid #ffc23d; outline-offset: 1px; border-radius: 8px; }
+.gd-screen .sys-group > .gd-hl { display: block; border-radius: 0; outline-offset: -3px; }
+/* 手順1：Chrome のメニューの見本 */
+.gd-chrome { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: #2a313c; }
+.gd-url { flex: 1; padding: 5px 10px; border-radius: 14px; background: #1b2028; color: var(--muted); font-size: 12px; }
+.gd-dots { display: inline-grid; place-items: center; width: 26px; height: 26px; font-size: 18px; color: var(--text); }
+.gd-menu { display: flex; flex-direction: column; margin: 6px 10px 10px auto; width: 62%; padding: 4px 0; border-radius: 8px; background: #2a313c; font-size: 13px; }
+.gd-menu > span { padding: 7px 12px; color: #c3cad4; }
+.gd-menu > .gd-hl { display: block; margin: 0 4px; border-radius: 6px; color: var(--text); font-weight: 700; }
+.gd-sc-top .topbar { padding-right: 8px; }
+.gd-num { display: block; position: relative; }
+.gd-badge { position: absolute; z-index: 1; left: 4px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: #ffc23d; color: #111; font-size: 11px; font-weight: 800; font-style: normal; }
+.gd-num > .sys-row { padding-left: 30px; }
+.sys-group > .gd-num:not(:last-child) > .sys-row { border-bottom: 1px solid var(--line); }
+/* はじめに：計測卓・HH・一覧の枠の見本（卓の部品は位置を固定しないで並べる） */
+.gd-sub { margin: 12px 4px 6px; font-size: 13px; font-weight: 700; color: var(--text); }
+.gd-felt { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; padding: 16px 10px; background: radial-gradient(#1f5a3a, #123826); }
+.gd-felt-col { flex-direction: column; gap: 8px; }
+.gd-screen .tk-seat { position: relative; transform: none; flex: none; }
+.gd-screen .tk-pill, .gd-screen .tk-pad, .gd-screen .tk-hh, .gd-screen .tk-shop, .gd-screen .tk-rate { position: static; transform: none; }
+.gd-screen .tk-pad { box-shadow: none; }
+.gd-arrow { color: #cfd5de; font-weight: 700; }
+.gd-sheet { padding: 10px 10px 8px; background: var(--surface); border-top: 1px solid var(--line); }
+.gd-sheet-title { margin: 0 4px 8px; font-size: 14px; font-weight: 700; }
+.gd-sheet-title small { margin-left: 8px; font-size: 11px; color: var(--muted); font-weight: 400; }
+.gd-sheet .gd-num > .pick-row { padding-left: 32px; }
+.gd-sheet .gd-hl, .gd-sheet .gd-num { display: block; margin-bottom: 4px; }
+.gd-center { margin: 4px 0 8px; }
+.gd-center .gd-num > .btn { padding-left: 30px; }
+.gd-hhbar { display: flex; justify-content: flex-end; padding: 8px 10px; }
+.gd-hhbar .gd-num { display: inline-block; padding-left: 26px; }
+.gd-hhbar .gd-badge { left: 2px; }
+.gd-sheet .hl-list .gd-num > .hl-row { padding-left: 32px; }
+.gd-sheet .hl-list .gd-num { margin-bottom: 6px; }
+.gd-card { padding: 8px; }
+.gd-card .pl { margin: 0; }
+.gd-sc-card .stat-k-link, .gd-sc-card .pl-range { outline: 2.5px solid #ffc23d; outline-offset: 1px; border-radius: 4px; }
+.gd-sheet .pick-row { width: 100%; }
+.gd-screen .tk-pad .gd-hl { display: block; border-radius: 6px; }
+.gd-screen .tk-pad .tk-pad-resp { margin: 0; }
