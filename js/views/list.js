@@ -1,5 +1,5 @@
 // プレイヤー一覧画面
-import { state, isSeated, affName, tagName, findPlayer, ymd, tbSide } from '../store.js';
+import { state, isSeated, affName, tagName, findPlayer, ymd, tbSide, fadeBefore, handsMax } from '../store.js';
 import { esc, groupByRatio, groupRFI, splitByRate, rfiRatio, tbRatio, dayLabel, rfiFaced } from '../format.js';
 import { comboHandHTML } from '../cards.js';
 import { icon } from '../icons.js';
@@ -46,13 +46,19 @@ export function visiblePlayers(tab) {
  *  - 額（倍率）は1行に「L・2.5・3・s3」（s＝SB。回数は出さない。ユーザー指定）
  *  - ハンドは額と結び付けず、その下の1行にまとめる（新しい順）
  *  - RFI で 3bet を受けたものは、ハンドの横に小さく対応（c / f / 4b）。相手の席（vHJ）は出さない
+ *  - v62〜：古い記録（システムの「古い記録を薄くする」より前）の額・ハンドは薄く（.ls-old）。
+ *    ハンドの行は新しいものからシステムで選んだ数まで（初期 8）、残りは「+N」（「全部」にもできる）
  */
+// 1枚の描画の間だけ使う、薄くする境目の時刻（playerItemHTML の頭で決める）
+let oldBefore = 0;
+const isOld = (at) => !((Number(at) || 0) >= oldBefore);
+
 const bySizeHTML = (groups) => groups
-  .map((g) => `<span class="ls-sz">${g.mark ? `<i>${esc(g.mark)}</i>` : ''}<b class="ratio">${esc(g.label)}</b></span>`)
+  .map((g) => `<span class="ls-sz${isOld(g.last) ? ' ls-old' : ''}">${g.mark ? `<i>${esc(g.mark)}</i>` : ''}<b class="ratio">${esc(g.label)}</b></span>`)
   .join('<span class="ls-dot">・</span>');
 
-/** 額の行：レートが2つ以上なら行の頭にレート（sub は IP など、見出しを付けたいとき） */
-const sizeRowHTML = (groups, sub = '') => `<div class="grp ls-sizes">${sub ? `<span class="ls-sub">${esc(sub)}</span>` : ''}${bySizeHTML(groups)}</div>`;
+/** 額の行：レートが2つ以上なら行の頭にレート（sub は IP など、見出しを付けたいとき）。行の額がみな古ければ見出しも薄く */
+const sizeRowHTML = (groups, sub = '') => `<div class="grp ls-sizes">${sub ? `<span class="ls-sub${groups.every((g) => isOld(g.last)) ? ' ls-old' : ''}">${esc(sub)}</span>` : ''}${bySizeHTML(groups)}</div>`;
 
 /** 3bet を受けた後の対応（簡易表示）：f / c / 4b。cold 4bet を受けたら「c4 f」など（5bet は 5b）。対応がなければ 3b / c4 */
 function rfiRespLabel(e) {
@@ -69,11 +75,17 @@ function handsRowHTML(entries, rfi = false) {
   const items = entries
     .filter((e) => e.cards?.length || (rfi && rfiFaced(e)))
     .sort((a, b) => (b.at || 0) - (a.at || 0))
-    .map((e) => (rfi && rfiFaced(e)
+    .map((e) => ({ e, h: rfi && rfiFaced(e)
       ? `<span class="vs-chip">${e.cards?.length ? comboHandHTML(e.cards) : ''}<span class="vs-txt">${esc(rfiRespLabel(e))}</span></span>`
-      : comboHandHTML(e.cards)))
-    .filter((h) => !seen.has(h) && seen.add(h)); // 簡易表示のハンドはスートを出さない形なので、表示の文字で比べる
-  return items.length ? `<div class="grp ls-hands">${items.join('<span class="comma">,</span>')}</div>` : '';
+      : comboHandHTML(e.cards) }))
+    .filter(({ h }) => !seen.has(h) && seen.add(h)) // 簡易表示のハンドはスートを出さない形なので、表示の文字で比べる
+    .map(({ e, h }) => (isOld(e.at) ? `<span class="ls-old">${h}</span>` : h)); // まとめたものは一番新しい記録で決める
+  if (!items.length) return '';
+  // 省略（v62〜）：新しいものからシステムで選んだ数。残りの数を「+N」で（全部は詳細で見る）。0＝全部
+  const max = handsMax();
+  const cut = max > 0 && items.length > max;
+  const shown = cut ? items.slice(0, max) : items;
+  return `<div class="grp ls-hands">${shown.join('<span class="comma">,</span>')}${cut ? `<span class="ls-more">+${items.length - max}</span>` : ''}</div>`;
 }
 
 /** レートごとに額の行を作り、ハンドはまとめて1行（RFI・iso） */
@@ -82,8 +94,8 @@ function rateSizesHTML(entries, grouper) {
   return byRate.map((rg) => sizeRowHTML(grouper(rg.entries), byRate.length > 1 ? rg.label : '')).join('');
 }
 
-// 見出し（RFI・BBcc など）を押すと、その記録の追加画面を開く（v60〜。v59 まではレンジ表。ユーザー指定）
-// add：{ kind, three?, pos? }（pos＝自分の席を最初から入れる。BBcc・SBcc）。add がない見出し（VPIP・iso）は押せない
+// 見出し（RFI・cc など）を押すと、その記録の追加画面を開く（v60〜。v59 まではレンジ表。ユーザー指定）
+// add：{ kind, three?, pos? }（pos＝自分の席を最初から入れる。v60・v61 の BBcc・SBcc で使っていた。v62 で cc を1つにまとめたので今は使っていない）。add がない見出し（VPIP・iso）は押せない
 const statKey = (key, add) => (add
   ? `<button class="stat-k stat-k-link" data-act="add-sec" data-kind="${add.kind}"${add.three ? ' data-three="1"' : ''}${add.pos ? ` data-pos="${add.pos}"` : ''} aria-label="${key}を追加">${key}</button>`
   : `<span class="stat-k">${key}</span>`);
@@ -92,6 +104,19 @@ const statKey = (key, add) => (add
 function statLine(key, entries, add = null) {
   if (!entries.length) return '';
   return `<div class="stat">${statKey(key, add)}<div class="stat-v">${sizeRowHTML(groupByRatio(entries, rfiRatio))}${handsRowHTML(entries)}</div></div>`;
+}
+
+/** cc（v62〜。v61 までは BBcc・SBcc・cc の3つの欄）：1つの欄にまとめ、SB は「s」、BB は「b」を額の左に付ける（RFI の s と同じ形）。
+ *  並びは SB・BB 以外 → s → b（それぞれ倍率の小さい順。席の順に合わせた。AI 判断） */
+function ccStatLine(list) {
+  if (!list.length) return '';
+  const by = (f, mark) => groupByRatio(list.filter(f), rfiRatio).map((g) => (mark ? { ...g, mark } : g));
+  const groups = [
+    ...by((e) => e.position !== 'SB' && e.position !== 'BB'),
+    ...by((e) => e.position === 'SB', 's'),
+    ...by((e) => e.position === 'BB', 'b'),
+  ];
+  return `<div class="stat">${statKey('cc', { kind: 'coldcall' })}<div class="stat-v">${sizeRowHTML(groups)}${handsRowHTML(list)}</div></div>`;
 }
 
 /** RFI：額はレートごとに1行（レートが2種類以上あるときは行の頭にレート）、ハンドはまとめて1行 */
@@ -128,6 +153,7 @@ function vpipStatLine(p) {
 }
 
 export function playerItemHTML(p, selectedId) {
+  oldBefore = fadeBefore();
   const seated = isSeated(p);
   const affs = p.affiliationIds.map((id) => `<span class="chip chip-aff">${esc(affName(id))}</span>`).join('');
   const tags = state.tags
@@ -162,9 +188,7 @@ export function playerItemHTML(p, selectedId) {
     ${vpipStatLine(p)}
     ${rfiStatLine(p.rfi)}
     ${isoStatLine(p.rfi.filter((e) => e.iso))}
-    ${statLine('BBcc', p.coldcall.filter((e) => !e.three && e.position === 'BB'), { kind: 'coldcall', pos: 'BB' })}
-    ${statLine('SBcc', p.coldcall.filter((e) => !e.three && e.position === 'SB'), { kind: 'coldcall', pos: 'SB' })}
-    ${statLine('cc', p.coldcall.filter((e) => !e.three && e.position !== 'BB' && e.position !== 'SB'), { kind: 'coldcall' })}
+    ${ccStatLine(p.coldcall.filter((e) => !e.three))}
     ${statLine('3cc', p.coldcall.filter((e) => e.three), { kind: 'coldcall', three: true })}
     ${tbStatLine(p)}
     ${traits.length ? `<ul class="traits">${traits.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}

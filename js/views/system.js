@@ -1,5 +1,5 @@
 // システム画面
-import { state, commit, businessDay, isRegAff, isRegName, MARK_SIZES, markSize, LIST_SCALES, listScale } from '../store.js';
+import { state, commit, businessDay, isRegAff, isRegName, MARK_SIZES, markSize, LIST_SCALES, listScale, HANDS_MAXES, handsMax, FADE_MONTHS, fadeMonths } from '../store.js';
 import { playerItemHTML } from './list.js';
 import { applyMarkSize } from './table.js';
 import { esc, rateLabel, compareRate } from '../format.js';
@@ -17,7 +17,8 @@ import { shopList, setsOf, setRowHTML, openRakeSetForm } from './rakeSets.js';
 const up = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>';
 const down = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
 
-function page(title, renderBody, onClick, onMount) {
+// tabs：上のタブの HTML を返す関数（トップだけ。v62〜）。head：見出しの右に出すもの（トップのバージョン。v62〜）
+function page(title, renderBody, onClick, onMount, { tabs = null, head = '' } = {}) {
   openSheet({
     kind: 'page',
     render(el, close) {
@@ -25,11 +26,14 @@ function page(title, renderBody, onClick, onMount) {
         <header class="page-bar">
           <button class="ic" data-act="close" aria-label="戻る">${icon.back}</button>
           <h1>${title}</h1>
+          ${head}
           ${infoButtonHTML('', 'etc')}
         </header>
+        ${tabs ? '<nav class="tabs sys-tabs" id="sys-tabs"></nav>' : ''}
         <div class="page-body scroll"><div class="page-inner" id="sys-body"></div></div>`;
       const body = el.querySelector('#sys-body');
-      const draw = () => { body.innerHTML = renderBody(); };
+      const tabsEl = el.querySelector('#sys-tabs');
+      const draw = () => { if (tabsEl) tabsEl.innerHTML = tabs(); body.innerHTML = renderBody(); };
       draw();
       el.addEventListener('click', async (e) => {
         const b = e.target.closest('[data-act]');
@@ -43,8 +47,15 @@ function page(title, renderBody, onClick, onMount) {
 }
 
 // ---------- トップ ----------
+// タブ（v62〜。ユーザーが A 案を選択）：基本／一覧／計測卓。システム画面を開いている間は、下の画面から戻っても同じタブ
+const SYS_TABS = [{ id: 'base', label: '基本' }, { id: 'list', label: '一覧' }, { id: 'table', label: '計測卓' }];
+let sysTab = 'base';
+const sysTabsHTML = () => SYS_TABS.map((t) => `<button class="tab ${t.id === sysTab ? 'active' : ''}" data-act="sys-tab" data-tab="${t.id}">${t.label}${t.id === 'base' && backupDue() ? '<i class="alert-dot"></i>' : ''}</button>`).join('');
+
 export function openSystem() {
-  page('システム', () => `
+  sysTab = 'base';
+  page('システム', () => ({
+    base: () => `
     <div class="sys-group">
       <button class="sys-row" data-act="me"><span>自分<small>${statRates(state.me.stats).hands ? `VPIP ${statLineText(statRates(state.me.stats))}` : '計測卓の自分の数字'}</small></span><em>${esc(myName())}</em>${icon.chevron}</button>
     </div>
@@ -52,7 +63,6 @@ export function openSystem() {
       <button class="sys-row" data-act="tags"><span>タグの編集</span><em>${state.tags.length}件</em>${icon.chevron}</button>
       <button class="sys-row" data-act="affs"><span>所属の編集</span><em>${state.affiliations.length}件</em>${icon.chevron}</button>
       <button class="sys-row" data-act="rates"><span>レートの編集</span><em>${esc(rateLabel(state.rates.find((r) => r.id === state.defaultRateId), true))}</em>${icon.chevron}</button>
-      <button class="sys-row" data-act="shops"><span>店舗・レート・レーキ<small>計測卓で店舗を選ぶと出る組</small></span><em>${state.rakeSets.length}件</em>${icon.chevron}</button>
     </div>
     <div class="sys-group">
       <div class="sys-row sys-row-static">
@@ -65,6 +75,43 @@ export function openSystem() {
       </div>
     </div>
     <div class="sys-group">
+      <button class="sys-row" data-act="backup"><span>バックアップ${backupDue() ? '<i class="alert-dot"></i>' : ''}<small>最終：${fmtDateTime(state.settings.lastBackupAt)}</small></span><em>書き出し・読み込み</em>${icon.chevron}</button>
+    </div>
+    <p class="sys-foot">NGD P-Memo ／ データはこの端末の中だけに保存されています</p>`,
+    list: () => `
+    <div class="sys-group">
+      <div class="sys-row sys-row-static">
+        <span>一覧の表示の大きさ<small>名前・VPIP・額・ハンド（比率はそのまま）</small></span>
+        <div class="stepper">
+          <button data-act="ls" data-v="-1" aria-label="小さく" ${listScale() <= LIST_SCALES[0] ? 'disabled' : ''}>−</button>
+          <span class="stepper-val">${listScale()}%</span>
+          <button data-act="ls" data-v="1" aria-label="大きく" ${listScale() >= LIST_SCALES[LIST_SCALES.length - 1] ? 'disabled' : ''}>＋</button>
+        </div>
+      </div>
+      <div class="sys-row sys-row-static">
+        <span>ハンドの表示<small>新しいものからこの数まで。残りは「+5」のように数だけ</small></span>
+        <div class="stepper">
+          <button data-act="hm" data-v="-1" aria-label="減らす" ${handsMax() === HANDS_MAXES[0] ? 'disabled' : ''}>−</button>
+          <span class="stepper-val">${handsMax() ? `${handsMax()}個` : '全部'}</span>
+          <button data-act="hm" data-v="1" aria-label="増やす" ${handsMax() === HANDS_MAXES[HANDS_MAXES.length - 1] ? 'disabled' : ''}>＋</button>
+        </div>
+      </div>
+      <div class="sys-row sys-row-static">
+        <span>古い記録を薄くする<small>これより前の額・ハンドを薄く表示</small></span>
+        <div class="stepper">
+          <button data-act="fm" data-v="-1" aria-label="短く" ${fadeMonths() <= FADE_MONTHS[0] ? 'disabled' : ''}>−</button>
+          <span class="stepper-val">${fadeMonths() ? `${fadeMonths()}ヶ月` : '今日'}</span>
+          <button data-act="fm" data-v="1" aria-label="長く" ${fadeMonths() >= FADE_MONTHS[FADE_MONTHS.length - 1] ? 'disabled' : ''}>＋</button>
+        </div>
+      </div>
+      ${listSampleHTML()}
+    </div>
+`,
+    table: () => `
+    <div class="sys-group">
+      <button class="sys-row" data-act="shops"><span>店舗・レート・レーキ<small>計測卓で店舗を選ぶと出る組</small></span><em>${state.rakeSets.length}件</em>${icon.chevron}</button>
+    </div>
+    <div class="sys-group">
       <div class="sys-row sys-row-static">
         <span>計測卓のマーカーの大きさ<small>分割ある人の R・I・O・B の丸</small></span>
         <div class="stepper">
@@ -75,24 +122,8 @@ export function openSystem() {
       </div>
       ${markSampleHTML()}
     </div>
-    <div class="sys-group">
-      <div class="sys-row sys-row-static">
-        <span>一覧の表示の大きさ<small>名前・VPIP・額・ハンド（比率はそのまま）</small></span>
-        <div class="stepper">
-          <button data-act="ls" data-v="-1" aria-label="小さく" ${listScale() <= LIST_SCALES[0] ? 'disabled' : ''}>−</button>
-          <span class="stepper-val">${listScale()}%</span>
-          <button data-act="ls" data-v="1" aria-label="大きく" ${listScale() >= LIST_SCALES[LIST_SCALES.length - 1] ? 'disabled' : ''}>＋</button>
-        </div>
-      </div>
-      ${listSampleHTML()}
-    </div>
-    <div class="sys-group">
-      <button class="sys-row" data-act="backup"><span>バックアップ${backupDue() ? '<i class="alert-dot"></i>' : ''}<small>最終：${fmtDateTime(state.settings.lastBackupAt)}</small></span><em>書き出し・読み込み</em>${icon.chevron}</button>
-    </div>
-    <div class="sys-group">
-      <div class="sys-row sys-row-static"><span>バージョン</span><em class="sys-ver">${APP_VERSION}</em></div>
-    </div>
-    <p class="sys-foot">NGD P-Memo ／ データはこの端末の中だけに保存されています</p>`,
+`,
+  })[sysTab](),
   async (b, draw) => {
     switch (b.dataset.act) {
       case 'tags': openNameList('tags', draw); break;
@@ -130,10 +161,25 @@ export function openSystem() {
         draw();
         break;
       }
+      case 'hm': case 'fm': { // ハンドの数・古い記録を薄くする期間（v62〜）
+        const [list, key, cur] = b.dataset.act === 'hm' ? [HANDS_MAXES, 'handsMax', handsMax()] : [FADE_MONTHS, 'fadeMonths', fadeMonths()];
+        const n = list.indexOf(cur) + Number(b.dataset.v);
+        if (n < 0 || n >= list.length) return;
+        state.settings[key] = list[n];
+        commit();
+        draw();
+        break;
+      }
       case 'backup': openBackup(draw); break;
       case 'me': openMe(draw); break;
+      case 'sys-tab':
+        if (b.dataset.tab === sysTab) return;
+        sysTab = b.dataset.tab;
+        draw();
+        b.closest('.sys-tabs')?.nextElementSibling?.scrollTo?.(0, 0); // タブを変えたら一番上から
+        break;
     }
-  });
+  }, null, { tabs: sysTabsHTML, head: `<span class="sys-head-ver" aria-label="バージョン">${APP_VERSION}</span>` });
 }
 
 /** マーカーの見本：計測卓と同じ席の形に、今の大きさのマーカー（見るだけ。名前はユーザー指定。卓と同じく先頭2文字） */
@@ -152,13 +198,17 @@ function markSampleHTML() {
  */
 function listSampleHTML() {
   const r = { sb: 100, bb: 200, ante: 0 };
-  const R = (position, amount, cards, o = {}) => ({ position, amount, limp: false, cards, rate: r, at: 0, ...o });
+  // 日時は今からの日数（古い記録を薄くする見本に、2か月前・半年前のものも入れる。v62〜）
+  const D = 86400000, now = Date.now();
+  const R = (position, amount, cards, o = {}) => ({ position, amount, limp: false, cards, rate: r, ...o, at: now - (o.at || 0) * D });
   const sample = {
     id: 'sys-sample', name: 'サンプル', affiliationIds: [], tagIds: [], traits: ['', '', ''], memo: '', seatedDay: null, hh: [], tbView: 'x',
     stats: { CO: { h: 40, v: 12, p: 9, to: 8, t: 2, fo: 3, ff: 2 }, BTN: { h: 38, v: 15, p: 12, to: 6, t: 2, fo: 2, ff: 1 } },
-    rfi: [R('CO', 500, ['As', 'Kd'], { at: 4 }), R('BTN', 500, ['7s', '6s'], { at: 3, vsPos: 'SB', vsAct: '3', vsAmount: 2000, myAct: 'c' }), R('HJ', 600, ['Qh', 'Qd'], { at: 2 }), R('BTN', 0, ['9c', '8c'], { at: 1, limp: true })],
-    coldcall: [{ position: 'BB', villainPos: 'BTN', amount: 500, three: false, cards: ['5s', '5d'], rate: r, at: 1 }],
-    threebet: [{ position: 'BTN', villainPos: 'CO', openAmount: 500, amount: 1500, cc: 0, cards: ['Ah', 'Kh'], rate: r, at: 1 }],
+    rfi: [R('CO', 500, ['As', 'Kd'], { at: 1 }), R('BTN', 500, ['7s', '6s'], { at: 3, vsPos: 'SB', vsAct: '3', vsAmount: 2000, myAct: 'c' }), R('HJ', 600, ['Qh', 'Qd'], { at: 20 }),
+      R('CO', 500, ['Ah', 'Jh'], { at: 25 }), R('BTN', 0, ['9c', '8c'], { at: 40, limp: true }), R('HJ', 600, ['Kc', 'Td'], { at: 60 }),
+      R('CO', 500, ['5h', '5c'], { at: 90 }), R('BTN', 700, ['As', 'Qd'], { at: 120 }), R('HJ', 600, ['8h', '7h'], { at: 150 }), R('CO', 500, ['Ks', 'Js'], { at: 180 })],
+    coldcall: [R('BB', 500, ['5s', '5d'], { at: 2, villainPos: 'BTN', three: false }), R('SB', 600, ['Td', '9d'], { at: 70, villainPos: 'CO', three: false })],
+    threebet: [{ position: 'BTN', villainPos: 'CO', openAmount: 500, amount: 1500, cc: 0, cards: ['Ah', 'Kh'], rate: r, at: now - 2 * D }],
   };
   return `<div class="sys-ls-sample" inert aria-hidden="true">${playerItemHTML(sample, null)}</div>`;
 }

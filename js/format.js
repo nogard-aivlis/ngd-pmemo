@@ -16,14 +16,15 @@ export const tbRatio = (e) => (Number(e.openAmount) ? Number(e.amount) / Number(
 
 /**
  * 簡易表示用：倍率ごとにまとめる
- * 戻り値 [{ label:'2.5', hands:[['As','Ks'], ['Qh','Qd']] }, ...]（倍率の小さい順）
+ * 戻り値 [{ label:'2.5', hands:[['As','Ks'], ['Qh','Qd']], last }, ...]（倍率の小さい順。last＝一番新しい記録の時刻。一覧で古いものを薄くするのに使う。v62〜）
  */
 export function groupByRatio(entries, ratioFn, { withCC = false } = {}) {
   const map = new Map();
   for (const e of entries) {
     const cc = withCC ? Number(e.cc) || 0 : 0;
     const label = fmtRatio(ratioFn(e)) + (cc > 0 ? `(cc:${cc})` : '');
-    if (!map.has(label)) map.set(label, { label, value: Math.round(ratioFn(e) * 10 + 1e-9) / 10, cc, hands: [] });
+    if (!map.has(label)) map.set(label, { label, value: Math.round(ratioFn(e) * 10 + 1e-9) / 10, cc, hands: [], last: 0 });
+    map.get(label).last = Math.max(map.get(label).last, Number(e.at) || 0);
     if (e.cards?.length) map.get(label).hands.push(e.cards);
     if (e.cards?.length || rfiFaced(e)) (map.get(label).items ||= []).push(e);
   }
@@ -38,8 +39,8 @@ export function groupByRatio(entries, ratioFn, { withCC = false } = {}) {
 export function groupRFI(entries) {
   const limpGroup = (label, list, mark) => {
     if (!list.length) return [];
-    const g = { label, mark, value: 0, cc: 0, hands: [], items: [] };
-    list.forEach((e) => { if (e.cards?.length) g.hands.push(e.cards); if (e.cards?.length || rfiFaced(e)) g.items.push(e); });
+    const g = { label, mark, value: 0, cc: 0, hands: [], items: [], last: 0 };
+    list.forEach((e) => { if (e.cards?.length) g.hands.push(e.cards); if (e.cards?.length || rfiFaced(e)) g.items.push(e); g.last = Math.max(g.last, Number(e.at) || 0); });
     return [g];
   };
   return [

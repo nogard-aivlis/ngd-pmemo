@@ -76,7 +76,9 @@ export const PF_LABEL = { o: 'オリジナル', c: 'コーラー' };
    settings: { dayStartHour, tagFilter:[tagId...], lastBackupAt, backupNotify,
                rangeView:'flat'|'step'|'tilt'（統合レンジ表の表示：平面・段差・斜め）,
                markSize:10〜14（計測卓の分割マーカーの丸の大きさ px。v55〜）,
-               listScale:80〜140（一覧の名前・VPIP の行・RFI などの欄の表示の大きさ %。10% 刻み。v60〜） }
+               listScale:80〜140（一覧の名前・VPIP の行・RFI などの欄の表示の大きさ %。10% 刻み。v60〜）,
+               handsMax:4〜16（2刻み）| 0（一覧のハンドの行に出す数。新しいものから。0＝全部。v62〜）,
+               fadeMonths:0〜6（一覧で、これより前の記録の額・ハンドを薄くする（月）。0＝今日の営業日より前。v62〜） }
    lastBackupAt：最後に「共有して保存」した時刻（ダウンロードは数えない）
  }
  カードは "As" "Td" "8h" "3c" の形式（ランク + スート s/h/d/c）
@@ -110,7 +112,7 @@ export function defaultState() {
     history: [],
     me: { name: '自分', stats: {}, appNames: [] },
     table: null,
-    settings: { dayStartHour: 5, tagFilter: [], lastBackupAt: null, backupNotify: false, rangeView: 'flat', markSize: 12, listScale: 100 },
+    settings: { dayStartHour: 5, tagFilter: [], lastBackupAt: null, backupNotify: false, rangeView: 'flat', markSize: 12, listScale: 100, handsMax: 8, fadeMonths: 1 },
   };
 }
 
@@ -186,6 +188,25 @@ export const markSize = () => (MARK_SIZES.includes(state.settings?.markSize) ? s
 export const LIST_SCALES = [80, 90, 100, 110, 120, 130, 140];
 export const listScale = () => (LIST_SCALES.includes(state.settings?.listScale) ? state.settings.listScale : 100);
 
+/** 一覧のハンドの行に出す数（新しいものから。残りは「+N」）。0＝全部（−／＋の一番上）。初期 8。v62〜 */
+export const HANDS_MAXES = [4, 6, 8, 10, 12, 14, 16, 0];
+export const handsMax = () => (HANDS_MAXES.includes(state.settings?.handsMax) ? state.settings.handsMax : 8);
+
+/** 一覧で古い記録を薄くする期間（月）。0＝今日の営業日より前の記録を薄くする（同卓している今日の分だけ普通の色）。初期 1。v62〜 */
+export const FADE_MONTHS = [0, 1, 2, 3, 4, 5, 6];
+export const fadeMonths = () => (FADE_MONTHS.includes(state.settings?.fadeMonths) ? state.settings.fadeMonths : 1);
+/** この時刻より前（日時のない古い記録も）を薄くする（ミリ秒） */
+export function fadeBefore(now = new Date()) {
+  const n = fadeMonths();
+  if (n === 0) {
+    const [y, m, d] = businessDay(now).split('-').map(Number);
+    return new Date(y, m - 1, d, state.settings.dayStartHour).getTime();
+  }
+  const d = new Date(now.getTime());
+  d.setMonth(d.getMonth() - n);
+  return d.getTime();
+}
+
 /** 詳細で付随情報（相手の席・3bet への対応）を出す枠（v58〜。初期は出さない）。{ rfi:true, cc:true … } の形で、知っている枠の true だけ残す */
 export const DT_SHOW_KEYS = ['rfi', 'iso', 'cc', 'cc3', 'tb'];
 export function cleanDtShow(h) {
@@ -204,6 +225,9 @@ export function migrate(raw) {
   s.settings.markSize = MARK_SIZES.includes(Number(s.settings.markSize)) ? Number(s.settings.markSize) : 12;
   // v60：一覧の表示の大きさ。ない・範囲外なら 100%
   s.settings.listScale = LIST_SCALES.includes(Number(s.settings.listScale)) ? Number(s.settings.listScale) : 100;
+  // v62：一覧のハンドの数（初期 8。0＝全部）・古い記録を薄くする期間（初期 1ヶ月）
+  s.settings.handsMax = HANDS_MAXES.includes(Number(s.settings.handsMax)) ? Number(s.settings.handsMax) : 8;
+  s.settings.fadeMonths = FADE_MONTHS.includes(Number(s.settings.fadeMonths)) ? Number(s.settings.fadeMonths) : 1;
   s.players = (s.players || []).map((p) => ({
     affiliationIds: [], tagIds: [], traits: ['', '', ''], appearance: '', memo: '',
     seatedDay: null, rfi: [], coldcall: [], threebet: [], hh: [], ranges: {}, stats: {}, createdAt: null, updatedAt: null,
