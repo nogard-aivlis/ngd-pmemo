@@ -1,5 +1,5 @@
 // 起動・画面全体の制御
-import { state, load, subscribe, startDayWatcher, findPlayer, toggleSeated, deletePlayer, replaceState, commit, markSize, DT_SHOW_KEYS } from './store.js';
+import { state, load, subscribe, startDayWatcher, findPlayer, toggleSeated, deletePlayer, replaceState, commit, markSize, listScale, DT_SHOW_KEYS } from './store.js';
 import { detailHTML } from './views/detail.js';
 import { listPaneHTML } from './views/list.js';
 import { openFilterSheet } from './views/filter.js';
@@ -33,6 +33,8 @@ let lastDetailId = null;
 function render() {
   // 計測卓のマーカーの大きさ（バックアップの読み込みなどで変わっても合わせる。v55〜）
   document.documentElement.style.setProperty('--tk-mk', `${markSize()}px`);
+  // 一覧の表示の大きさ（v60〜。CSS の --pl-z）
+  document.documentElement.style.setProperty('--pl-z', String(listScale() / 100));
   // スクロール位置を保持して再描画（詳細の各セクションも個別に保持）
   const listScroll = document.getElementById('list')?.scrollTop ?? 0;
   const tabsScroll = document.getElementById('tabs')?.scrollLeft ?? 0;
@@ -138,7 +140,7 @@ app.addEventListener('click', async (e) => {
       if (p) openHHEditor({ playerId: id, edit: { kind: b.dataset.kind, id: b.dataset.eid } });
       break;
     case 'add-text': if (p) openTextEditor({ playerId: id, field: b.dataset.field }); break;
-    case 'add-sec': if (p) openHHEditor({ playerId: id, only: b.dataset.kind, three: b.dataset.three === '1' }); break;
+    case 'add-sec': if (p) openHHEditor({ playerId: id, only: b.dataset.kind, three: b.dataset.three === '1', pos: b.dataset.pos || null }); break;
     case 'system': openSystem(); break;
     case 'table': openTable({ onToggle: onTableToggle, openDetail }); break;
     // レンジ表：見出し（RFI・cc など）→ その場面の表 ／ カード右下のアイコン → 一覧

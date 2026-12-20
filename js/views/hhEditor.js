@@ -35,7 +35,7 @@ const emptyOf = {
 /**
  * preset：HHを最初から入れた状態で開く（別のプレイヤーからのコピー用。only: 'hh' と一緒に使う）
  */
-export function openHHEditor({ playerId, edit = null, only = null, three = false, preset = null, onSaved } = {}) {
+export function openHHEditor({ playerId, edit = null, only = null, three = false, preset = null, pos = null, onSaved } = {}) {
   const player = findPlayer(playerId);
   if (!player) return;
   const entry = edit ? player[edit.kind].find((x) => x.id === edit.id) : null;
@@ -59,6 +59,8 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
   const label = (k) => (k === 'coldcall' && d.coldcall.three ? '3cc情報' : KIND_LABEL[k]);
   const sections = edit ? [edit.kind] : only ? [only] : ['rfi', 'coldcall', 'threebet', 'hh'];
   if (preset && !edit) d.hh = { ...emptyOf.hh(), ...JSON.parse(JSON.stringify(preset)) };
+  // pos：1セクションの追加で、自分の席を最初から入れる（一覧の見出し BBcc・SBcc から。v60〜）
+  if (pos && only && !edit && d[only] && 'position' in d[only]) d[only].position = pos;
   const initial = JSON.stringify(d);
   const isDirty = () => JSON.stringify(d) !== initial;
 

@@ -75,7 +75,8 @@ export const PF_LABEL = { o: 'オリジナル', c: 'コーラー' };
    table: 計測卓の状態（js/track.js の newTable() を参照。営業日が変わったら作り直す） | null
    settings: { dayStartHour, tagFilter:[tagId...], lastBackupAt, backupNotify,
                rangeView:'flat'|'step'|'tilt'（統合レンジ表の表示：平面・段差・斜め）,
-               markSize:10〜14（計測卓の分割マーカーの丸の大きさ px。v55〜） }
+               markSize:10〜14（計測卓の分割マーカーの丸の大きさ px。v55〜）,
+               listScale:80〜140（一覧の名前・VPIP の行・RFI などの欄の表示の大きさ %。10% 刻み。v60〜） }
    lastBackupAt：最後に「共有して保存」した時刻（ダウンロードは数えない）
  }
  カードは "As" "Td" "8h" "3c" の形式（ランク + スート s/h/d/c）
@@ -109,7 +110,7 @@ export function defaultState() {
     history: [],
     me: { name: '自分', stats: {}, appNames: [] },
     table: null,
-    settings: { dayStartHour: 5, tagFilter: [], lastBackupAt: null, backupNotify: false, rangeView: 'flat', markSize: 12 },
+    settings: { dayStartHour: 5, tagFilter: [], lastBackupAt: null, backupNotify: false, rangeView: 'flat', markSize: 12, listScale: 100 },
   };
 }
 
@@ -181,6 +182,10 @@ export function cleanAppNames(list) {
 export const MARK_SIZES = [10, 11, 12, 13, 14];
 export const markSize = () => (MARK_SIZES.includes(state.settings?.markSize) ? state.settings.markSize : 12);
 
+/** 一覧（簡易表示）の表示の大きさ（%）。名前・VPIP の行・RFI などの欄を同じ比率で拡大・縮小する。システム画面で選ぶ（v60〜） */
+export const LIST_SCALES = [80, 90, 100, 110, 120, 130, 140];
+export const listScale = () => (LIST_SCALES.includes(state.settings?.listScale) ? state.settings.listScale : 100);
+
 /** 詳細で付随情報（相手の席・3bet への対応）を出す枠（v58〜。初期は出さない）。{ rfi:true, cc:true … } の形で、知っている枠の true だけ残す */
 export const DT_SHOW_KEYS = ['rfi', 'iso', 'cc', 'cc3', 'tb'];
 export function cleanDtShow(h) {
@@ -197,6 +202,8 @@ export function migrate(raw) {
   delete s.settings.sort;
   // v55：計測卓のマーカーの大きさ。ない・範囲外なら 12px
   s.settings.markSize = MARK_SIZES.includes(Number(s.settings.markSize)) ? Number(s.settings.markSize) : 12;
+  // v60：一覧の表示の大きさ。ない・範囲外なら 100%
+  s.settings.listScale = LIST_SCALES.includes(Number(s.settings.listScale)) ? Number(s.settings.listScale) : 100;
   s.players = (s.players || []).map((p) => ({
     affiliationIds: [], tagIds: [], traits: ['', '', ''], appearance: '', memo: '',
     seatedDay: null, rfi: [], coldcall: [], threebet: [], hh: [], ranges: {}, stats: {}, createdAt: null, updatedAt: null,

@@ -10,7 +10,9 @@ import { openCardPicker } from './cardPicker.js';
 import { infoButtonHTML } from './info.js';
 import { seatImageBlob } from '../seatImage.js';
 import { openEditor } from './editor.js';
-import { openRangeList } from './rangeList.js';
+import { openRangeList, rfiAllMiniHTML } from './rangeList.js';
+import { openRange } from './rangeEditor.js';
+import { ALL_POS } from '../range.js';
 import { openHHAuto, hhHeld, resumeHH } from './hhAuto.js';
 import { chooseImage, scanTableImage, openConfirm, confirmAllSingle, showDetail } from './tableScan.js';
 import { shopList, setsOf, setRowHTML, openRakeSetForm, addShop } from './rakeSets.js';
@@ -109,7 +111,7 @@ export function closeTable() { closeCurrent?.(); }
 /**
  * 一覧から1つ選ぶシート。rows：[{ v, label, sub?, cls? } | { sep: '見出し' }]。選んだら onPick(v)
  */
-function pickSheet({ title, sub = '', head = '', hint = '', rows, onPick, onTitle = null, onEdit = null, onRange = null, onCards = null, onImage = null }) {
+function pickSheet({ title, sub = '', head = '', hint = '', rows, onPick, onTitle = null, onEdit = null, onRange = null, onRangeAll = null, onCards = null, onImage = null }) {
   openSheet({
     cls: 'tk-side',
     render(el, close) {
@@ -137,6 +139,7 @@ function pickSheet({ title, sub = '', head = '', hint = '', rows, onPick, onTitl
         if (e.target.closest('[data-act="close"]')) { close(); return; }
         if (e.target.closest('[data-act="title"]')) { onTitle?.(); return; }
         if (e.target.closest('[data-act="t-range"]')) { onRange?.(); return; }
+        if (e.target.closest('[data-act="t-rg-all"]')) { onRangeAll?.(); return; } // 小さな統合レンジ表（メニューは開いたまま）
         if (e.target.closest('[data-act="t-image"]')) { onImage?.(); return; } // メニューは開いたまま
         if (e.target.closest('[data-act="t-cards"]')) { close(); onCards?.(); return; }
         if (e.target.closest('[data-act="t-edit"]')) { close(); onEdit?.(); return; } // 編集で中身が変わるのでメニューは閉じる
@@ -262,11 +265,16 @@ const statsHead = (stats) => {
     ${box(r.vpip, 'VPIP', r.v, r.h)}${box(r.pfr, 'PFR', r.p, r.h)}
     ${box(r.tb, '3bet', r.t, r.to)}${box(r.ft3, 'Ft3', r.ff, r.fo)}<div><b>${r.hands}</b><em class="tk-st-frac">&nbsp;</em><small>ハンド</small></div></div>`;
 };
-/** 長押しの詳細：所属・タグ・特徴（v55〜。ユーザー指定・B 案。プレイヤーだけ） */
+/** 長押しの詳細：所属・タグ・特徴（v55〜。ユーザー指定・B 案。プレイヤーだけ）。右に RFI の統合レンジ表の小さな図（v60〜） */
 const profileHead = (s) => {
   if (s?.kind !== 'player') return '';
   const p = findPlayer(s.id);
   if (!p) return '';
+  const info = profileInfo(p);
+  const rg = rfiAllMiniHTML(p, { act: 't-rg-all', cls: 'tk-m-rg' }); // RFI の統合レンジ表の小さな図（v60〜。ユーザー指定・A 案。押すと統合レンジ表）
+  return rg ? `<div class="tk-m-prof"><div class="tk-m-prof-l">${info}</div>${rg}</div>` : info;
+};
+const profileInfo = (p) => {
   const chips = [
     ...p.affiliationIds.map((id) => `<span class="chip chip-aff">${esc(affName(id))}</span>`),
     ...state.tags.filter((tg) => p.tagIds.includes(tg.id)).map((tg) => `<span class="chip chip-tag">${esc(tg.name)}</span>`),
@@ -768,6 +776,8 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
           // 右上のペンでいつもの編集画面、格子でレンジ表の一覧（v56〜。ユーザー指定）
           onEdit: s.kind === 'player' && findPlayer(s.id) ? () => openEditor({ playerId: s.id, onSaved: () => draw() }) : null,
           onRange: s.kind === 'player' && findPlayer(s.id) ? () => openRangeList({ playerId: s.id }) : null,
+          // 特徴の右の小さな図：RFI の統合レンジ表（v60〜。ユーザー指定）
+          onRangeAll: s.kind === 'player' && findPlayer(s.id) ? () => openRange({ playerId: s.id, scene: 'rfi', pos: ALL_POS }) : null,
           // 右上の画像のアイコン：このメニューの情報を画像にして共有メニューへ（v57〜。ユーザー指定）
           onImage: s.kind === 'player' && findPlayer(s.id) ? () => shareSeatImage(t, s) : null,
           // 名前の右のカード欄：ハンドを選んで、そのハンドで自動で作った記録にハンドを入れる（v56〜。プレイヤーと名前なし）

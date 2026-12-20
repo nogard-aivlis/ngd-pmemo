@@ -1,5 +1,6 @@
 // システム画面
-import { state, commit, businessDay, isRegAff, isRegName, MARK_SIZES, markSize } from '../store.js';
+import { state, commit, businessDay, isRegAff, isRegName, MARK_SIZES, markSize, LIST_SCALES, listScale } from '../store.js';
+import { playerItemHTML } from './list.js';
 import { applyMarkSize } from './table.js';
 import { esc, rateLabel, compareRate } from '../format.js';
 import { icon } from '../icons.js';
@@ -75,6 +76,17 @@ export function openSystem() {
       ${markSampleHTML()}
     </div>
     <div class="sys-group">
+      <div class="sys-row sys-row-static">
+        <span>一覧の表示の大きさ<small>名前・VPIP・額・ハンド（比率はそのまま）</small></span>
+        <div class="stepper">
+          <button data-act="ls" data-v="-1" aria-label="小さく" ${listScale() <= LIST_SCALES[0] ? 'disabled' : ''}>−</button>
+          <span class="stepper-val">${listScale()}%</span>
+          <button data-act="ls" data-v="1" aria-label="大きく" ${listScale() >= LIST_SCALES[LIST_SCALES.length - 1] ? 'disabled' : ''}>＋</button>
+        </div>
+      </div>
+      ${listSampleHTML()}
+    </div>
+    <div class="sys-group">
       <button class="sys-row" data-act="backup"><span>バックアップ${backupDue() ? '<i class="alert-dot"></i>' : ''}<small>最終：${fmtDateTime(state.settings.lastBackupAt)}</small></span><em>書き出し・読み込み</em>${icon.chevron}</button>
     </div>
     <div class="sys-group">
@@ -109,6 +121,15 @@ export function openSystem() {
         draw();
         break;
       }
+      case 'ls': {
+        const n = LIST_SCALES.indexOf(listScale()) + Number(b.dataset.v);
+        if (n < 0 || n >= LIST_SCALES.length) return;
+        state.settings.listScale = LIST_SCALES[n];
+        document.documentElement.style.setProperty('--pl-z', String(LIST_SCALES[n] / 100)); // 見本にもすぐ反映
+        commit();
+        draw();
+        break;
+      }
       case 'backup': openBackup(draw); break;
       case 'me': openMe(draw); break;
     }
@@ -123,6 +144,23 @@ function markSampleHTML() {
     <span class="tk-mk">${marks.map((c) => `<i class="tk-mk-${c}">${c}</i>`).join('')}</span>
   </div>`;
   return `<div class="sys-mk-sample" aria-hidden="true">${seat(3, 'ノガード', 'CO', 'R', ['R'])}${seat(6, 'アイヴリス', 'BB', 'F', ['R', 'I', 'O', 'B'])}</div>`;
+}
+
+/**
+ * 一覧の表示の大きさの見本（v60〜）：一覧と同じプレイヤーの枠を、見本のデータで（見るだけ。押しても何も起きない inert）。
+ * 見本のデータは保存しない
+ */
+function listSampleHTML() {
+  const r = { sb: 100, bb: 200, ante: 0 };
+  const R = (position, amount, cards, o = {}) => ({ position, amount, limp: false, cards, rate: r, at: 0, ...o });
+  const sample = {
+    id: 'sys-sample', name: 'サンプル', affiliationIds: [], tagIds: [], traits: ['', '', ''], memo: '', seatedDay: null, hh: [], tbView: 'x',
+    stats: { CO: { h: 40, v: 12, p: 9, to: 8, t: 2, fo: 3, ff: 2 }, BTN: { h: 38, v: 15, p: 12, to: 6, t: 2, fo: 2, ff: 1 } },
+    rfi: [R('CO', 500, ['As', 'Kd'], { at: 4 }), R('BTN', 500, ['7s', '6s'], { at: 3, vsPos: 'SB', vsAct: '3', vsAmount: 2000, myAct: 'c' }), R('HJ', 600, ['Qh', 'Qd'], { at: 2 }), R('BTN', 0, ['9c', '8c'], { at: 1, limp: true })],
+    coldcall: [{ position: 'BB', villainPos: 'BTN', amount: 500, three: false, cards: ['5s', '5d'], rate: r, at: 1 }],
+    threebet: [{ position: 'BTN', villainPos: 'CO', openAmount: 500, amount: 1500, cc: 0, cards: ['Ah', 'Kh'], rate: r, at: 1 }],
+  };
+  return `<div class="sys-ls-sample" inert aria-hidden="true">${playerItemHTML(sample, null)}</div>`;
 }
 
 // ---------- 自分（名前と、計測卓で数えた自分の数字） ----------

@@ -1,6 +1,6 @@
 // プレイヤー一覧画面
 import { state, isSeated, affName, tagName, findPlayer, ymd, tbSide } from '../store.js';
-import { esc, groupByRatio, groupRFI, splitByRate, rfiRatio, tbRatio, dayLabel, rfiFaced, rfiVsLabel } from '../format.js';
+import { esc, groupByRatio, groupRFI, splitByRate, rfiRatio, tbRatio, dayLabel, rfiFaced } from '../format.js';
 import { comboHandHTML } from '../cards.js';
 import { icon } from '../icons.js';
 import { backupDue } from '../backupAlert.js';
@@ -41,46 +41,69 @@ export function visiblePlayers(tab) {
   return list;
 }
 
-/** RFIの1エントリ：被3bet記録があればハンドと「vHJ3 f」を灰色背景でまとめる */
-const rfiItemHTML = (e) => rfiFaced(e)
-  ? `<span class="vs-chip">${e.cards.length ? comboHandHTML(e.cards) : ''}<span class="vs-txt">${esc(rfiVsLabel(e, false))}</span></span>`
-  : comboHandHTML(e.cards);
+/*
+ * 簡易表示（v60〜。ユーザーが案4を選択）：
+ *  - 額（倍率）は1行に「L・2.5・3・s3」（s＝SB。回数は出さない。ユーザー指定）
+ *  - ハンドは額と結び付けず、その下の1行にまとめる（新しい順）
+ *  - RFI で 3bet を受けたものは、ハンドの横に小さく対応（c / f / 4b）。相手の席（vHJ）は出さない
+ */
+const bySizeHTML = (groups) => groups
+  .map((g) => `<span class="ls-sz">${g.mark ? `<i>${esc(g.mark)}</i>` : ''}<b class="ratio">${esc(g.label)}</b></span>`)
+  .join('<span class="ls-dot">・</span>');
 
-// markCol=true：数字の左に「s」マークの列を作り、数字の頭をそろえる
-const groupsHTML = (groups, rfiStyle = false, markCol = false) => groups
-  .map((g) => `<div class="grp">${markCol ? `<i class="ratio-mark">${esc(g.mark || '')}</i>` : ''}<b class="ratio">${esc(g.label)}</b>${(rfiStyle ? (g.items || []).map(rfiItemHTML) : g.hands.map((h) => comboHandHTML(h))).join('<span class="comma">,</span>')}</div>`)
-  .join('');
+/** 額の行：レートが2つ以上なら行の頭にレート（sub は IP など、見出しを付けたいとき） */
+const sizeRowHTML = (groups, sub = '') => `<div class="grp ls-sizes">${sub ? `<span class="ls-sub">${esc(sub)}</span>` : ''}${bySizeHTML(groups)}</div>`;
 
-// 見出し（RFI・BBcc など）を押すと、その場面のレンジ表を開く
-const statKey = (key, range) => (range
-  ? `<button class="stat-k stat-k-link" data-act="range" data-scene="${range.scene}"${range.pos ? ` data-pos="${range.pos}"` : ''}${range.kind ? ` data-rkind="${range.kind}"` : ''}${range.noBlinds ? ' data-noblinds="1"' : ''} aria-label="${key}のレンジ表">${key}</button>`
-  : `<span class="stat-k">${key}</span>`);
-
-function statLine(key, groups, rfiStyle = false, range = null) {
-  if (!groups.length) return '';
-  return `<div class="stat">${statKey(key, range)}<div class="stat-v">${groupsHTML(groups, rfiStyle)}</div></div>`;
+/** 3bet を受けた後の対応（簡易表示）：f / c / 4b。cold 4bet を受けたら「c4 f」など（5bet は 5b）。対応がなければ 3b / c4 */
+function rfiRespLabel(e) {
+  const c4 = e.vsAct === 'c4';
+  const act = { f: 'f', c: 'c', r: c4 ? '5b' : '4b' }[e.myAct] || '';
+  return c4 ? (act ? `c4 ${act}` : 'c4') : (act || '3b');
 }
 
-/** RFI：レートごとに分けて表示（レートが2種類以上あるときは、レート名の見出しを付ける） */
+/** ハンドの行（新しい順）。rfi=true なら 3bet を受けた記録を対応付きの灰色の箱で（ハンドがなくても出す） */
+function handsRowHTML(entries, rfi = false) {
+  const items = entries
+    .filter((e) => e.cards?.length || (rfi && rfiFaced(e)))
+    .sort((a, b) => (b.at || 0) - (a.at || 0))
+    .map((e) => (rfi && rfiFaced(e)
+      ? `<span class="vs-chip">${e.cards?.length ? comboHandHTML(e.cards) : ''}<span class="vs-txt">${esc(rfiRespLabel(e))}</span></span>`
+      : comboHandHTML(e.cards)));
+  return items.length ? `<div class="grp ls-hands">${items.join('<span class="comma">,</span>')}</div>` : '';
+}
+
+/** レートごとに額の行を作り、ハンドはまとめて1行（RFI・iso） */
+function rateSizesHTML(entries, grouper) {
+  const byRate = splitByRate(entries);
+  return byRate.map((rg) => sizeRowHTML(grouper(rg.entries), byRate.length > 1 ? rg.label : '')).join('');
+}
+
+// 見出し（RFI・BBcc など）を押すと、その記録の追加画面を開く（v60〜。v59 まではレンジ表。ユーザー指定）
+// add：{ kind, three?, pos? }（pos＝自分の席を最初から入れる。BBcc・SBcc）。add がない見出し（VPIP・iso）は押せない
+const statKey = (key, add) => (add
+  ? `<button class="stat-k stat-k-link" data-act="add-sec" data-kind="${add.kind}"${add.three ? ' data-three="1"' : ''}${add.pos ? ` data-pos="${add.pos}"` : ''} aria-label="${key}を追加">${key}</button>`
+  : `<span class="stat-k">${key}</span>`);
+
+/** cc・3cc：額の1行とハンドの1行 */
+function statLine(key, entries, add = null) {
+  if (!entries.length) return '';
+  return `<div class="stat">${statKey(key, add)}<div class="stat-v">${sizeRowHTML(groupByRatio(entries, rfiRatio))}${handsRowHTML(entries)}</div></div>`;
+}
+
+/** RFI：額はレートごとに1行（レートが2種類以上あるときは行の頭にレート）、ハンドはまとめて1行 */
 function rfiStatLine(rfi) {
   rfi = rfi.filter((e) => !e.iso); // iso は別の欄（v53〜）
   if (!rfi.length) return '';
-  const byRate = splitByRate(rfi);
-  const groups = byRate.map((rg) => ({ rg, gs: groupRFI(rg.entries) }));
-  const markCol = groups.some(({ gs }) => gs.some((g) => g.mark)); // SBのオープンがあるときだけ「s」の列を作る
-  const body = groups.map(({ rg, gs }) => `${byRate.length > 1 ? `<div class="rate-sub">${esc(rg.label)}</div>` : ''}${groupsHTML(gs, true, markCol)}`).join('');
-  return `<div class="stat">${statKey('RFI', { scene: 'rfi' })}<div class="stat-v">${body}</div></div>`;
+  return `<div class="stat">${statKey('RFI', { kind: 'rfi' })}<div class="stat-v">${rateSizesHTML(rfi, groupRFI)}${handsRowHTML(rfi, true)}</div></div>`;
 }
 
-/** iso（計測卓の自動の記録。v53〜）：RFI の下。レートごと・倍率ごと。見出しは iso のレンジ表へ */
+/** iso（計測卓の自動の記録。v53〜）：RFI の下。RFI と同じ形。手動の入力がないので見出しは押せない（v60〜。v59 までは iso のレンジ表） */
 function isoStatLine(list) {
   if (!list.length) return '';
-  const byRate = splitByRate(list);
-  const body = byRate.map((rg) => `${byRate.length > 1 ? `<div class="rate-sub">${esc(rg.label)}</div>` : ''}${groupsHTML(groupByRatio(rg.entries, rfiRatio), true)}`).join('');
-  return `<div class="stat">${statKey('iso', { scene: 'iso' })}<div class="stat-v">${body}</div></div>`;
+  return `<div class="stat">${statKey('iso')}<div class="stat-v">${rateSizesHTML(list, (es) => groupByRatio(es, rfiRatio))}${handsRowHTML(list, true)}</div></div>`;
 }
 
-/** 3bet：IP → OOP → bvb の順に分けて小見出しを付ける。席から決まらないもの（BB で相手の席なし・席なし）は最後に「?」 */
+/** 3bet：IP → OOP → bvb の順に1行ずつ（行の頭に IP など）。席から決まらないもの（BB で相手の席なし・席なし）は最後に「?」。ハンドはまとめて1行 */
 const TB_SIDES = ['IP', 'OOP', 'bvb', '?'];
 function tbStatLine(p) {
   if (!p.threebet.length) return '';
@@ -89,8 +112,8 @@ function tbStatLine(p) {
   const body = TB_SIDES
     .map((sd) => ({ sd, gs: groupByRatio(p.threebet.filter((e) => sideOf(e) === sd), ratio, { withCC: true }) }))
     .filter((x) => x.gs.length)
-    .map(({ sd, gs }) => `<div class="rate-sub">${sd}</div>${groupsHTML(gs)}`).join('');
-  return `<div class="stat">${statKey('3bet', { scene: 'vsrfi', kind: '3bet' })}<div class="stat-v">${body}</div></div>`;
+    .map(({ sd, gs }) => sizeRowHTML(gs, sd)).join('');
+  return `<div class="stat">${statKey('3bet', { kind: 'threebet' })}<div class="stat-v">${body}${handsRowHTML(p.threebet)}</div></div>`;
 }
 
 /** 計測卓の数字：VPIP / PFR / 3bet / Ft3（ハンド数）。1ハンドも数えていなければ出さない */
@@ -120,9 +143,9 @@ export function playerItemHTML(p, selectedId) {
     <div class="pl-head">
       <div class="pl-name-wrap">
         <span class="pl-name">${esc(p.name)}</span>
-        <button class="hh-btn" data-act="hh" aria-label="HH自動入力"><span>HH</span></button>
-        <button class="quick-add" data-act="add-sec" data-kind="rfi" aria-label="RFIを追加">RFI</button>
-        <button class="quick-add" data-act="add-sec" data-kind="coldcall" aria-label="ccを追加">cc</button>
+        <span class="pl-name-btns">
+          <button class="hh-btn" data-act="hh" aria-label="HH自動入力"><span>HH</span></button>
+        </span>
       </div>
       <div class="pl-acts">
         ${p.threebet.length ? `<button class="tb-view ${p.tbView === 'amount' ? 'is-amount' : ''}" data-act="tbview" aria-label="3betの表示切り替え"><small>3bet</small>${p.tbView === 'amount' ? '額' : 'x'}</button>` : ''}
@@ -135,10 +158,10 @@ export function playerItemHTML(p, selectedId) {
     ${vpipStatLine(p)}
     ${rfiStatLine(p.rfi)}
     ${isoStatLine(p.rfi.filter((e) => e.iso))}
-    ${statLine('BBcc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position === 'BB'), rfiRatio), false, { scene: 'vsrfi', pos: 'BB' })}
-    ${statLine('SBcc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position === 'SB'), rfiRatio), false, { scene: 'vsrfi', pos: 'SB' })}
-    ${statLine('cc', groupByRatio(p.coldcall.filter((e) => !e.three && e.position !== 'BB' && e.position !== 'SB'), rfiRatio), false, { scene: 'vsrfi', kind: 'cc', noBlinds: true })}
-    ${statLine('3cc', groupByRatio(p.coldcall.filter((e) => e.three), rfiRatio), false, { scene: 'vsrfi', kind: '3cc' })}
+    ${statLine('BBcc', p.coldcall.filter((e) => !e.three && e.position === 'BB'), { kind: 'coldcall', pos: 'BB' })}
+    ${statLine('SBcc', p.coldcall.filter((e) => !e.three && e.position === 'SB'), { kind: 'coldcall', pos: 'SB' })}
+    ${statLine('cc', p.coldcall.filter((e) => !e.three && e.position !== 'BB' && e.position !== 'SB'), { kind: 'coldcall' })}
+    ${statLine('3cc', p.coldcall.filter((e) => e.three), { kind: 'coldcall', three: true })}
     ${tbStatLine(p)}
     ${traits.length ? `<ul class="traits">${traits.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
     ${memo1 ? `<div class="memo1">${icon.memo}<span>${esc(memo1)}</span></div>` : ''}

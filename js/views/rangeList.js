@@ -30,6 +30,18 @@ const actFills = (cells) => { const C = actColors(); return Array.from({ length:
 /** 統合（raise）の小さな図：マスの色は一番早いポジション */
 const allFills = (p, sc) => { const pcs = posColors(sc); return combinedCells(p, sc, ACT_BITS[0]).owner.map((k) => (k >= 0 ? [pcs[k].color] : [])); };
 
+/**
+ * RFI の統合レンジ表の小さな図（v60〜。計測卓の席のメニューと一覧の枠の右上で共通）：raise のマスを一番早いポジションの色で
+ * （レンジ表の一覧の小さな図と同じ）。押すと統合レンジ表の画面（data-act は呼ぶ側で決める）。raise のマスが1つもなければ ''
+ */
+export function rfiAllMiniHTML(p, { act, cls = '' }) {
+  const sc = SCENES.find((s) => s.id === 'rfi');
+  const pcs = posColors(sc);
+  const { owner } = combinedCells(p, sc, ACT_BITS[0]);
+  if (!owner.some((k) => k >= 0)) return '';
+  return `<button class="rg-mini ${cls}" data-act="${act}" aria-label="RFI の統合レンジ表">${owner.map((k) => `<i${k >= 0 ? ` style="background:${pcs[k].color}"` : ''}></i>`).join('')}</button>`;
+}
+
 export function openRangeList({ playerId }) {
   const p = findPlayer(playerId);
   if (!p) return;

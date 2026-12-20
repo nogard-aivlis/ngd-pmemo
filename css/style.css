@@ -1187,3 +1187,33 @@ label.sys-row:active { background: var(--surface2); }
 /* v59 詳細の HH の欄：「AUTO」の文字をやめて HH のアイコン（ユーザー指定）。重なったカードの影は帯の色に合わせる */
 .dt-hh-btns { align-items: center; }
 .dt-hh-auto { margin-right: 4px; box-shadow: 3px -2px 0 -1px #2a313c, 3px -2px 0 0 #8b95a4; }
+
+/* 簡易表示：額を1行・ハンドはその下の1行（v60〜） */
+.ls-sizes { gap: 3px 0; }
+.ls-sz { display: inline-flex; align-items: baseline; white-space: nowrap; }
+.ls-sz .ratio { min-width: 0; margin-right: 0; }
+.ls-sz i { font-style: normal; color: var(--muted); font-size: 10.5px; font-weight: 700; margin-right: 1px; }
+.ls-dot { color: var(--muted); margin: 0 3px; font-size: 11px; }
+.ls-sub { flex: none; min-width: 22px; margin-right: 6px; font-size: 9px; font-weight: 700; color: var(--muted); letter-spacing: .02em; }
+
+/* 計測卓：席のメニューの特徴の右に RFI の統合レンジ表の小さな図（v60〜） */
+.tk-m-prof { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 10px; }
+.tk-m-prof-l { flex: 1; min-width: 0; }
+.tk-m-prof-l > :last-child { margin-bottom: 0; }
+.rg-mini { display: grid; grid-template-columns: repeat(13, 1fr); gap: 1px; padding: 0; border: 1px solid #5a6678; border-radius: 3px; background: #5a6678; overflow: hidden; cursor: pointer; }
+.rg-mini i { display: block; aspect-ratio: 1; background: #262c36; }
+.tk-m-rg { flex: none; width: 88px; }
+
+/* 簡易表示：左の見出し（VPIP・RFI・BBcc…）と VPIP の行の数字を大きく（v60〜。ユーザーが案3を選択） */
+.stat-k { width: 34px; font-size: 11px; }
+.stat-vpip .vp-num { font-size: 14.5px; }
+.stat-vpip .vp-hands { font-size: 11.5px; }
+
+/* 一覧の表示の大きさ（v60〜。システム画面で 80〜140%）：名前・VPIP の行・RFI などの欄を同じ比率で拡大・縮小（--pl-z は app.js が入れる） */
+.pl .pl-name, .pl .stat { zoom: var(--pl-z, 1); }
+.sys-ls-sample { margin: 0 10px 10px; pointer-events: none; }
+.sys-ls-sample .pl { margin: 0; }
+/* 大きくしても名前が「た…」まで縮まないよう、名前は縮めず（行より長いときだけ …）、入らなければ HH・RFI・cc をまとめて次の行に回す */
+.pl-name-wrap { flex-wrap: wrap; row-gap: 4px; }
+.pl .pl-name { flex-shrink: 0; max-width: 100%; }
+.pl-name-btns { display: inline-flex; align-items: center; gap: 7px; }
