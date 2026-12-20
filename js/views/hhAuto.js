@@ -366,6 +366,7 @@ export function openHHAuto({ playerId, table = false, hand = null, onHeld = null
           </label>
           <div class="act-amount-row">
             <button class="check ai-check ${ui.ai ? 'on' : ''}" data-act="ai" role="checkbox" aria-checked="${ui.ai}"><span class="pick-box">${icon.check}</span>AI</button>
+            <button class="btn act-unk" data-act="amt-unk">額を忘れた</button>
             <button class="btn act-cancel" data-act="mode-cancel">やめる</button>
           </div>
           ${numpadHTML()}
@@ -388,7 +389,7 @@ export function openHHAuto({ playerId, table = false, hand = null, onHeld = null
     return `
       <div class="act-board"><span class="act-pot">ポット <b>${r.potNow}</b></span></div>
       <div class="seat-row act-seats">${seatChips}</div>
-      <div class="act-who"><b>${seatName(me)}</b> のアクション${o.facing ? `<small>コール額 ${o.toCall}（${o.currentBet} に対して）</small>` : ''}</div>
+      <div class="act-who"><b>${seatName(me)}</b> のアクション${o.facing ? `<small>${o.currentBet ? `コール額 ${o.toCall}（${o.currentBet} に対して）` : '額を忘れた bet に対して'}</small>` : ''}</div>
       ${controls}
       <div class="act-log"><span>ここまで</span><code>${log ? esc(log) : '-'}</code></div>`;
   };
@@ -822,6 +823,10 @@ export function openHHAuto({ playerId, table = false, hand = null, onHeld = null
           }
           case 'amt-next':
             if (amtOk()) addEvent({ a: ui.mode, amt: num(ui.amt), ai: ui.ai });
+            return;
+          // 額を忘れた（v59〜。ユーザー指定）：記号は b? / r?。ポットは bet＝0、raise＝最低raise額で計算（hhEngine.js）
+          case 'amt-unk':
+            addEvent({ a: ui.mode, unk: true, ai: ui.ai });
             return;
           case 'hand': {
             const c = b.dataset.c;

@@ -29,7 +29,7 @@ function section({ key, title, body, addKind = null, three = false, textField = 
       <header class="dt-sec-head">
         <h2>${title}${range ? `<button class="dt-range" data-act="range" data-scene="${range.scene}"${range.kind ? ` data-rkind="${range.kind}"` : ''} aria-label="${title}のレンジ表">${icon.range}</button>` : ''}</h2>
         ${textField ? `<button class="link dt-add" data-act="add-text" data-field="${textField}" aria-label="追加">${icon.plus}<span>追加</span></button>` : ''}
-        ${hhButtons ? `<span class="dt-hh-btns"><button class="dt-btn dt-btn-auto" data-act="hh-auto">AUTO</button><button class="dt-btn" data-act="add-sec" data-kind="hh">手動</button></span>` : ''}
+        ${hhButtons ? `<span class="dt-hh-btns"><button class="hh-btn dt-hh-auto" data-act="hh-auto" aria-label="HH自動入力"><span>HH</span></button></span>` : ''}
         ${extra}
         ${addKind ? `<button class="link dt-add" data-act="add-sec" data-kind="${addKind}"${three ? ' data-three="1"' : ''} aria-label="追加">${icon.plus}<span>追加</span></button>` : ''}
       </header>

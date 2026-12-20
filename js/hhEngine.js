@@ -57,8 +57,10 @@ export function roundUp5(percent) {
 //
 // seats  : アクション順に並んだ参加者 [{ pos, hero }]
 // pot0   : フロップ開始時のポット
-// events : [{ street: 0|1|2, a: 'x'|'b'|'c'|'r'|'f', amt, ai }]
+// events : [{ street: 0|1|2, a: 'x'|'b'|'c'|'r'|'f', amt, ai, unk }]
 //          bet・raise の amt は合計額（raise は raise 後の額）
+//          unk：額を忘れた bet・raise（v59〜。ユーザー指定）。bet は 0、raise は最低raise額（今の bet 額＋直前の上げ幅）として
+//          ポットを計算し、記号は「b?」「r?」。額が 0 の bet でも、後の人は call / raise / fold で答える
 // ---------------------------------------------------------------
 export function runHand({ seats, pot0, events }) {
   const n = seats.length;
@@ -72,7 +74,8 @@ export function runHand({ seats, pot0, events }) {
 
   for (let s = 0; s < 3; s++) {
     // lastInc：直前の上げ幅（bet ならその額、raise なら上がった額）。最低raise額の計算に使う
-    const st = { pot, tokens: [], committed: new Array(n).fill(0), currentBet: 0, lastInc: 0, skipped: false, done: false };
+    // live：このストリートで bet / raise があった（額を忘れた bet は 0 なので、額では分からない）
+    const st = { pot, tokens: [], committed: new Array(n).fill(0), currentBet: 0, lastInc: 0, live: false, skipped: false, done: false };
     streets.push(st);
     if (alive().length <= 1) { result.handOver = true; break; }
     const evs = events.filter((e) => e.street === s);
@@ -93,7 +96,8 @@ export function runHand({ seats, pot0, events }) {
     for (const e of evs) {
       const i = nextActor();
       if (i == null) break;
-      const amt = Number(e.amt) || 0;
+      // 額を忘れた bet は 0、raise は最低raise額
+      const amt = e.unk ? (e.a === 'r' ? st.currentBet + st.lastInc : 0) : Number(e.amt) || 0;
       let tok = '';
       if (e.a === 'x') {
         need.delete(i);
@@ -103,9 +107,10 @@ export function runHand({ seats, pot0, events }) {
         st.committed[i] = amt;
         st.currentBet = amt;
         st.lastInc = amt;
+        st.live = true;
         if (e.ai) allIn[i] = true;
         need = new Set(canAct().filter((j) => j !== i));
-        tok = `b${pct}${e.ai ? 'AI' : ''}`;
+        tok = `b${e.unk ? '?' : pct}${e.ai ? 'AI' : ''}`;
       } else if (e.a === 'r') {
         // （raise額 − 直前のbet/raise額）÷（ポット ＋ このストリートで出た額 ＋ 自分のコール額）
         const toCall = st.currentBet - st.committed[i];
@@ -113,9 +118,10 @@ export function runHand({ seats, pot0, events }) {
         st.lastInc = Math.max(st.lastInc, amt - st.currentBet); // 足りないオールインは上げ幅を更新しない
         st.committed[i] = amt;
         st.currentBet = amt;
+        st.live = true;
         if (e.ai) allIn[i] = true;
         need = new Set(canAct().filter((j) => j !== i));
-        tok = `r${pct}${e.ai ? 'AI' : ''}`;
+        tok = `r${e.unk ? '?' : pct}${e.ai ? 'AI' : ''}`;
       } else if (e.a === 'c') {
         st.committed[i] = st.currentBet;
         if (e.ai) allIn[i] = true;
@@ -139,7 +145,7 @@ export function runHand({ seats, pot0, events }) {
       const others = canAct().filter((j) => j !== i).length; // 自分以外でまだチップがある人
       result.street = s;
       result.toAct = i;
-      result.options = toCall > 0
+      result.options = toCall > 0 || st.live // 額を忘れた bet（0）にも call / raise / fold で答える
         // 最低raise額：今のbet額＋直前の上げ幅（bet500→1000、bet500・raise1250→2000）
         ? { facing: true, toCall, currentBet: st.currentBet, minRaise: st.currentBet + st.lastInc, call: true, fold: true, raise: others > 0 }
         : { facing: false, toCall: 0, currentBet: 0, check: true, bet: true };

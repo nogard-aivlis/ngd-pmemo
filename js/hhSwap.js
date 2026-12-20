@@ -4,8 +4,8 @@
 import { sortPositions } from './hh.js';
 import { orderInfo, seatList } from './hhEngine.js';
 
-// アクション1つ分（b25AI・r60・cAI・c・x・f など）
-const ACT_RE = /^(?:[br]\d*(?:AI)?|c(?:AI)?|x|f)/;
+// アクション1つ分（b25AI・r60・cAI・c・x・f など。額を忘れた b?・r? も。v59〜）
+const ACT_RE = /^(?:[br][\d?]*(?:AI)?|c(?:AI)?|x|f)/;
 
 /** アクション文字列を「アクション」と「それ以外の文字（- や { } など）」に分ける */
 export function parseAction(str = '') {

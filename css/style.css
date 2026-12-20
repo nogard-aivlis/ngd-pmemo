@@ -1184,3 +1184,6 @@ label.sys-row:active { background: var(--surface2); }
 .dt-vt.on { border: 1px solid var(--accent); color: var(--accent); text-decoration: none; }
 .dt-vt + .dt-seg { margin-left: 0; }
 .dt-peek .dt-vt { display: none !important; }
+/* v59 詳細の HH の欄：「AUTO」の文字をやめて HH のアイコン（ユーザー指定）。重なったカードの影は帯の色に合わせる */
+.dt-hh-btns { align-items: center; }
+.dt-hh-auto { margin-right: 4px; box-shadow: 3px -2px 0 -1px #2a313c, 3px -2px 0 0 #8b95a4; }
