@@ -61,14 +61,18 @@ function rfiRespLabel(e) {
   return c4 ? (act ? `c4 ${act}` : 'c4') : (act || '3b');
 }
 
-/** ハンドの行（新しい順）。rfi=true なら 3bet を受けた記録を対応付きの灰色の箱で（ハンドがなくても出す） */
+/** ハンドの行（新しい順）。rfi=true なら 3bet を受けた記録を対応付きの灰色の箱で（ハンドがなくても出す）
+ *  同じ表示（同じハンド＋同じ対応。ハンドはスートを問わず、ペア・スーテッド・オフスートで同じ形）は1つにまとめ、
+ *  一番新しいものの位置に残す（v61〜。ユーザー指定。並んでいなくてもまとめるのは AI 判断） */
 function handsRowHTML(entries, rfi = false) {
+  const seen = new Set();
   const items = entries
     .filter((e) => e.cards?.length || (rfi && rfiFaced(e)))
     .sort((a, b) => (b.at || 0) - (a.at || 0))
     .map((e) => (rfi && rfiFaced(e)
       ? `<span class="vs-chip">${e.cards?.length ? comboHandHTML(e.cards) : ''}<span class="vs-txt">${esc(rfiRespLabel(e))}</span></span>`
-      : comboHandHTML(e.cards)));
+      : comboHandHTML(e.cards)))
+    .filter((h) => !seen.has(h) && seen.add(h)); // 簡易表示のハンドはスートを出さない形なので、表示の文字で比べる
   return items.length ? `<div class="grp ls-hands">${items.join('<span class="comma">,</span>')}</div>` : '';
 }
 

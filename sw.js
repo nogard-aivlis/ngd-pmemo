@@ -1,6 +1,6 @@
 // オフライン対応：アプリのファイルを端末に保存しておく
 // 更新時は VERSION を変える（変えなくても、次回起動時に裏で最新に入れ替わる）
-const VERSION = 'v60'; // js/version.js の APP_VERSION と同じにする
+const VERSION = 'v61'; // js/version.js の APP_VERSION と同じにする
 const CACHE = `ngd-pmemo-${VERSION}`;
 // 文字認識のライブラリ・学習データ（vendor/。約9MB）は別のキャッシュに、初めて使ったときに保存する
 // アプリを更新しても消さない（中身を入れ替えるときは vendor のフォルダ名とこの名前を変える）
