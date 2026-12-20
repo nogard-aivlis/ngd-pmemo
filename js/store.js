@@ -54,7 +54,8 @@ export const PF_LABEL = { o: 'オリジナル', c: 'コーラー' };
      threebet: [{ id, position, villainPos, openAmount, amount, cc, cards:[], rate:{sb,bb,ante}, at, side? }],
                // position：3bet した自分の席、villainPos：オープンした相手の席（どちらも任意）。cc: コール人数(0-9。1以上は sqz)
                // side：v39 までの IP / OOP の記録で席が分からないものだけ持つ（表示用。席を選んで保存すると消える）
-     tbView: 'ratio' | 'amount',   // 一覧の3bet表示（倍率／額）。未設定は倍率
+     tbView: 'ratio' | 'amount',   // 一覧の3bet表示（倍率／額）。未設定は倍率。v58〜 詳細の 3bet のまとめ方も同じ
+     dtShow: { rfi?, iso?, cc?, cc3?, tb?: true },   // v58〜 詳細の枠ごとに付随情報（vHJ・3bet への対応）を出す。ない＝出さない（ユーザー指定）
      hh:       [{ id, situation, multiway, straddle, heroPos, pfAction, villainPos:[...], board:[], cards:[], action, note, at }],
                // straddle：ストラドルがあったハンド（表示は「s」。v43〜）。villainPos は同じポジションを人数分持つ（EP 同士など。v43〜）
      stats: { ポジション: { h, v, p, to, t } },   // 計測卓で数えた回数（v42〜）。ポジションは EP〜BB と STR（ストラドル）
@@ -180,6 +181,14 @@ export function cleanAppNames(list) {
 export const MARK_SIZES = [10, 11, 12, 13, 14];
 export const markSize = () => (MARK_SIZES.includes(state.settings?.markSize) ? state.settings.markSize : 12);
 
+/** 詳細で付随情報（相手の席・3bet への対応）を出す枠（v58〜。初期は出さない）。{ rfi:true, cc:true … } の形で、知っている枠の true だけ残す */
+export const DT_SHOW_KEYS = ['rfi', 'iso', 'cc', 'cc3', 'tb'];
+export function cleanDtShow(h) {
+  const out = {};
+  if (h && typeof h === 'object') for (const k of DT_SHOW_KEYS) if (h[k] === true) out[k] = true;
+  return out;
+}
+
 export function migrate(raw) {
   const d = defaultState();
   const s = { ...d, ...raw, settings: { ...d.settings, ...(raw?.settings || {}) } };
@@ -194,6 +203,7 @@ export function migrate(raw) {
     appearanceAt: null, // v47：外見の更新日
     ...p,
     appNames: cleanAppNames(p?.appNames), // v44：アプリ上の名前
+    dtShow: cleanDtShow(p?.dtShow), // v58：詳細の枠ごとの付随情報（vHJ など）を出す（初期は出さない）
   }));
   s.players.forEach((p) => p.threebet.forEach((e) => {
     if (e.cc == null) e.cc = 0;

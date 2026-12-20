@@ -1161,3 +1161,26 @@ label.sys-row:active { background: var(--surface2); }
 .tk-sp-g > em { width: 8px; margin-right: -4px; font-style: normal; font-size: 11px; color: var(--muted); text-align: right; } /* SB の s */
 .tk-sp-hands { display: flex; flex-wrap: wrap; gap: 3px 5px; min-width: 0; }
 .tk-sp-hands small { font-size: 11px; color: var(--muted); }
+
+/* v58 詳細：似た記録を1行に（1行目＝ポジション・額・相手の席、2行目＝ハンドと 3bet への対応） */
+.dt-row2 { flex-direction: column; align-items: stretch; gap: 3px; }
+.dt-l1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dt-l1 .dt-main { flex: 1; min-width: 0; }
+.dt-l2 { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; padding-left: 42px; }
+.dt-row-group .dt-l2 { padding-left: 40px; gap: 3px 2px; } /* 押せる記録の余白（dt-hit の 2px）の分だけ左へ */
+.dt-l2 .dt-hit { gap: 6px; align-items: center; }
+.dt-vtag { font-size: 11px; font-weight: 700; color: var(--accent); white-space: nowrap; }
+/* 3bet の帯の「倍率｜額」 */
+.dt-seg { display: inline-flex; margin-left: auto; margin-right: 10px; border: 1px solid #5a6678; border-radius: 6px; overflow: hidden; }
+.dt-seg button { padding: 3px 9px; font-size: 11px; font-weight: 700; color: var(--muted); background: transparent; }
+.dt-seg button + button { border-left: 1px solid #5a6678; }
+.dt-seg button.on { background: var(--accent); color: #062421; }
+.dt-peek .dt-seg { display: none !important; }
+.dt-hv { display: inline-flex; align-items: center; } /* ハンドと相手の席はくっつける（v58。ユーザー指定） */
+.dt-hv .dt-vtag { margin-left: 2px; }
+.dt-hv > .dt-vtag:first-child { margin-left: 0; }
+/* v58 詳細の帯の「詳細」：付随情報（vHJ など）の表示切り替え。出すとき＝緑の枠、隠すとき（初期）＝灰色の点線に取り消し線 */
+.dt-vt { margin-left: auto; margin-right: 10px; padding: 3px 8px; font-size: 11px; font-weight: 700; border-radius: 6px; border: 1px dashed #5a6678; color: #6b7585; background: transparent; text-decoration: line-through; }
+.dt-vt.on { border: 1px solid var(--accent); color: var(--accent); text-decoration: none; }
+.dt-vt + .dt-seg { margin-left: 0; }
+.dt-peek .dt-vt { display: none !important; }

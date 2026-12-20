@@ -1,5 +1,5 @@
 // 起動・画面全体の制御
-import { state, load, subscribe, startDayWatcher, findPlayer, toggleSeated, deletePlayer, replaceState, commit, markSize } from './store.js';
+import { state, load, subscribe, startDayWatcher, findPlayer, toggleSeated, deletePlayer, replaceState, commit, markSize, DT_SHOW_KEYS } from './store.js';
 import { detailHTML } from './views/detail.js';
 import { listPaneHTML } from './views/list.js';
 import { openFilterSheet } from './views/filter.js';
@@ -94,8 +94,16 @@ app.addEventListener('click', async (e) => {
     case 'open': openDetail(id); break;
     case 'seat': if (p) toggleSeated(p); break;
     case 'tbview':
-      // 3betの簡易表示：倍率 ⇔ 額（プレイヤーごとに保存。更新日時は変えない）
-      if (p) { p.tbView = p.tbView === 'amount' ? 'ratio' : 'amount'; commit(); }
+      // 3betの簡易表示：倍率 ⇔ 額（プレイヤーごとに保存。更新日時は変えない）。詳細の帯の「倍率｜額」は data-v で選ぶ（v58〜）
+      if (p) { p.tbView = b.dataset.v ? (b.dataset.v === 'amount' ? 'amount' : 'ratio') : p.tbView === 'amount' ? 'ratio' : 'amount'; commit(); }
+      break;
+    case 'dtvs':
+      // 詳細の枠の「詳細」：付随情報（相手の席など）を出す・隠す（v58〜。初期は出さない。プレイヤー・枠ごとに保存。更新日時は変えない）
+      if (p && DT_SHOW_KEYS.includes(b.dataset.sec)) {
+        const h = { ...(p.dtShow || {}) };
+        if (h[b.dataset.sec]) delete h[b.dataset.sec]; else h[b.dataset.sec] = true;
+        p.dtShow = h; commit();
+      }
       break;
     case 'del': {
       if (!p) break;
