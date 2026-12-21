@@ -26,7 +26,8 @@ jobs:
         run: |
           set -e
           [ -n "$PUBLISH_AT" ] || { echo "予約なし"; exit 0; }
-          NEXT=$(gh api "repos/$REPO/git/ref/heads/next" --jq .object.sha 2>/dev/null || true)
+          # next がないとき gh はエラーの文を出力に出すので、失敗したら空にする
+          NEXT=$(gh api "repos/$REPO/git/ref/heads/next" --jq .object.sha 2>/dev/null) || NEXT=""
           [ -n "$NEXT" ] || { echo "next ブランチなし"; exit 0; }
           MAIN=$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)
           [ "$NEXT" != "$MAIN" ] || { echo "公開済み（$PUBLISH_AT）"; exit 0; }
