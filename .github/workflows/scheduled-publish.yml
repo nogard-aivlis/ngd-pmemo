@@ -1,0 +1,39 @@
+# 予約した日時に公開する（v64〜。ユーザー指定）
+# 15分ごとに起きて、予約の日時（リポジトリの変数 PUBLISH_AT。日本時間で設定）を過ぎていたら、
+# next ブランチ（tools/schedule.sh で用意した新しい版）まで main を進める＝公開する。
+# GitHub の都合で、起きるのが数分〜1時間ほど遅れることがある
+# 元のファイルは作業フォルダの tools/gh/scheduled-publish.yml（tools/publish.sh がここにコピーする）
+name: 予約した公開
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: scheduled-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 予約を確かめて公開する
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PUBLISH_AT: ${{ vars.PUBLISH_AT }}
+        run: |
+          set -e
+          [ -n "$PUBLISH_AT" ] || { echo "予約なし"; exit 0; }
+          NEXT=$(gh api "repos/$REPO/git/ref/heads/next" --jq .object.sha 2>/dev/null || true)
+          [ -n "$NEXT" ] || { echo "next ブランチなし"; exit 0; }
+          MAIN=$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)
+          [ "$NEXT" != "$MAIN" ] || { echo "公開済み（$PUBLISH_AT）"; exit 0; }
+          NOW=$(date -u +%s); AT=$(date -u -d "$PUBLISH_AT" +%s)
+          [ "$NOW" -ge "$AT" ] || { echo "まだ（$PUBLISH_AT に公開）"; exit 0; }
+          # main を next まで進める（早送りだけ。main が先に進んでいたら失敗して止まる）
+          gh api -X PATCH "repos/$REPO/git/refs/heads/main" -f sha="$NEXT" -F force=false > /dev/null
+          echo "公開しました：$NEXT（予約 $PUBLISH_AT）"
+          # GitHub Pages を作り直す（ブランチの更新だけで作られないときのため）
+          gh api -X POST "repos/$REPO/pages/builds" > /dev/null || echo "Pages の作り直しを頼めませんでした（ブランチの更新で作られます）"
