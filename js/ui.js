@@ -56,7 +56,11 @@ const root = () => document.getElementById('modal-root');
  * cls: overlay に足すクラス（画面ごとの配置の調整用）
  * close({ force:true }) で guard を無視して閉じる
  */
-export function openSheet({ kind = 'sheet', render, onClose, guard, cls = '' }) {
+// 保存していない変更がある画面（openSheet の dirty。新しい版の「今すぐ開き直す」の注意に使う。v64〜）
+const dirtyFns = new Set();
+export const hasUnsaved = () => [...dirtyFns].some((f) => { try { return !!f(); } catch { return false; } });
+
+export function openSheet({ kind = 'sheet', render, onClose, guard, dirty, cls = '' }) {
   const wrap = document.createElement('div');
   wrap.className = `overlay overlay-${kind} ${cls}`.trim();
   wrap.innerHTML = `<div class="${kind}" role="dialog"></div>`;
@@ -69,6 +73,7 @@ export function openSheet({ kind = 'sheet', render, onClose, guard, cls = '' }) 
   const destroy = () => {
     if (closed) return;
     closed = true;
+    if (dirty) dirtyFns.delete(dirty);
     wrap.classList.remove('open');
     setTimeout(() => wrap.remove(), 200);
     onClose?.();
@@ -85,6 +90,7 @@ export function openSheet({ kind = 'sheet', render, onClose, guard, cls = '' }) 
     else layer = pushLayer(onPop);
   };
   layer = pushLayer(onPop);
+  if (dirty) dirtyFns.add(dirty);
   const close = async ({ force = false } = {}) => {
     if (closed || busy) return;
     if (!force && guard) {

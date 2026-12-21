@@ -1,9 +1,10 @@
 // バックアップのお知らせ（赤ドット・通知）
 import { state, businessDay } from './store.js';
+import { lsKey } from './channel.js';
 
 export const BACKUP_DAYS = 15;
 const TAG = 'backup-due';
-const NOTIFIED_KEY = 'ngd-pmemo-backup-notified'; // 通知を出した営業日（この端末だけの記録）
+const NOTIFIED_KEY = lsKey('ngd-pmemo-backup-notified'); // 通知を出した営業日（この端末だけの記録）
 
 const dayNum = (day) => { const [y, m, d] = day.split('-').map(Number); return Date.UTC(y, m - 1, d) / 86400000; };
 

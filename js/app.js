@@ -1,5 +1,5 @@
 // 起動・画面全体の制御
-import { state, load, subscribe, startDayWatcher, findPlayer, toggleSeated, deletePlayer, replaceState, commit, markSize, listScale, DT_SHOW_KEYS } from './store.js';
+import { state, load, subscribe, startDayWatcher, findPlayer, deletePlayer, replaceState, commit, markSize, listScale, DT_SHOW_KEYS, applyTkColors } from './store.js';
 import { detailHTML } from './views/detail.js';
 import { listPaneHTML } from './views/list.js';
 import { openFilterSheet } from './views/filter.js';
@@ -9,6 +9,7 @@ import { openSystem } from './views/system.js';
 import { openTextEditor } from './views/textEditor.js';
 import { openHHAuto } from './views/hhAuto.js';
 import { confirmDialog, toast, pushLayer, dropLayer } from './ui.js';
+import { checkWhatsNew, watchUpdates } from './whatsNew.js';
 import { syncBackupNotice } from './backupAlert.js';
 import { openRange } from './views/rangeEditor.js';
 import { openRangeList } from './views/rangeList.js';
@@ -35,6 +36,8 @@ function render() {
   document.documentElement.style.setProperty('--tk-mk', `${markSize()}px`);
   // 一覧の表示の大きさ（v60〜。CSS の --pl-z）
   document.documentElement.style.setProperty('--pl-z', String(listScale() / 100));
+  // 計測卓の色（v1.64.3〜。html の data-tk-felt など）
+  applyTkColors();
   // スクロール位置を保持して再描画（詳細の各セクションも個別に保持）
   const listScroll = document.getElementById('list')?.scrollTop ?? 0;
   const tabsScroll = document.getElementById('tabs')?.scrollLeft ?? 0;
@@ -94,7 +97,6 @@ app.addEventListener('click', async (e) => {
       break;
     }
     case 'open': openDetail(id); break;
-    case 'seat': if (p) toggleSeated(p); break;
     case 'tbview':
       // 3betの簡易表示：倍率 ⇔ 額（プレイヤーごとに保存。更新日時は変えない）。詳細の帯の「倍率｜額」は data-v で選ぶ（v58〜）
       if (p) { p.tbView = b.dataset.v ? (b.dataset.v === 'amount' ? 'amount' : 'ratio') : p.tbView === 'amount' ? 'ratio' : 'amount'; commit(); }
@@ -220,6 +222,8 @@ async function boot() {
     if (blob) openTable({ onToggle: onTableToggle, scan: blob, openDetail });
     else toast('共有された画像を受け取れませんでした');
   }
+  // バージョンアップのお知らせ（v64〜。デモでは出さない）
+  if (!params.has('demo')) { checkWhatsNew(); watchUpdates(); }
 }
 boot();
 

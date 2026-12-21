@@ -1,5 +1,5 @@
 // バックアップ（JSONファイルの書き出し・読み込み）
-import { state, replaceState, commit } from './store.js';
+import { state, replaceKeeping, commit } from './store.js';
 
 const APP = 'NGD P-Memo';
 
@@ -59,6 +59,7 @@ export async function readBackup(file) {
   return { state: s, exportedAt: obj.exportedAt || null };
 }
 
+/** 復元する（置き換える前のデータは「元に戻す」用に残す。v1.64.0〜） */
 export function applyBackup(s) {
-  replaceState(s, { persist: true });
+  return replaceKeeping(s, 'restore');
 }

@@ -1,5 +1,5 @@
 // 新規プレイヤー追加画面／編集画面（共通）
-import { state, uid, commit, findPlayer, sameText, isRegName } from '../store.js';
+import { state, uid, commit, findPlayer, sameText, isRegName, isPrivName, memberAffs } from '../store.js';
 import { esc } from '../format.js';
 import { icon } from '../icons.js';
 import { openSheet, confirmDialog, toast } from '../ui.js';
@@ -31,11 +31,13 @@ export function openEditor({ playerId = null, presetAffId = null, presetName = '
   const initial = JSON.stringify(draft);
   const isDirty = () => JSON.stringify(draft) !== initial;
 
-  const allAffs = () => [...state.affiliations, ...newAffs];
+  const allAffs = () => [...memberAffs(), ...newAffs]; // プライベート（店舗だけ）は選べない（v1.64.0〜）
   const allTags = () => [...state.tags, ...newTags];
   const canSave = () => draft.name.trim() !== '' && draft.affiliationIds.length > 0;
 
   const createIn = (list, pending, prefix) => (name) => {
+    // プライベートは店舗だけに使うので、所属には作れない（v1.64.0〜。ユーザー指定）
+    if (prefix === 'a' && isPrivName(name)) { toast('プライベートは店舗だけに使います（所属には付けられません）'); return null; }
     // 所属の REG は reg・ＲＥＧ と書いても今の REG を使う（v51）
     const hit = list().find((x) => x.name === name) || (prefix === 'a' ? list().find((x) => isRegName(x.name) && isRegName(name)) : null);
     if (hit) return hit;
@@ -46,6 +48,7 @@ export function openEditor({ playerId = null, presetAffId = null, presetName = '
 
   openSheet({
     kind: 'page',
+    dirty: isDirty,
     guard: async () =>
       !isDirty() ||
       confirmDialog({ title: '編集内容を破棄しますか？', message: '保存していない変更は失われます。', okText: '破棄', danger: true }),

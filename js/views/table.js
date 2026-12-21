@@ -1,11 +1,11 @@
 // 計測卓の画面：卓のまわりに席を並べ、タップでプリフロップの最初のアクションを入れて「次へ」で数える
 // 計算と卓の操作は js/track.js
-import { state, commit, findPlayer, isSeated, affName, markSize } from '../store.js';
-import { esc, fmtRatio, rateLabel, compareRate, rakeLines } from '../format.js';
+import { state, commit, findPlayer, isSeated, affName, markSize, isPrivAff, isRegAff, isFixedAff } from '../store.js';
+import { esc, fmtRatio, rateLabel, compareRate, rakeLines, dayLabel } from '../format.js';
 import { cardHTML, comboHandHTML } from '../cards.js';
 import { icon, dealerSVG } from '../icons.js';
 import { openSheet, toast, confirmDialog, pushLayer, dropLayer } from '../ui.js';
-import { splitMarks, splitDetail, ensureTable, layout, actOf, cycleAct, nextHand, undoHand, seatName, UNDO_MAX, sit, sitAnon, leave, setAway, setButton, anonToPlayer, resize, resetTable, statRates, myLabel, isTmp, tmpCount, applyScan, raiseFlow, tableRate, setTableRate, currentHand, handSummary, myName, tableShop, setTableShop, setTableSet, tableCopyText, tableStatRows, whoOf, findHand, handTargets, cardsConflict, targetLabels, setHandCards } from '../track.js';
+import { splitMarks, splitDetail, ensureTable, layout, actOf, cycleAct, nextHand, undoHand, seatName, UNDO_MAX, sit, sitAnon, leave, setAway, setButton, anonToPlayer, resize, resetTable, statRates, myLabel, isTmp, tmpCount, applyScan, raiseFlow, tableRate, setTableRate, currentHand, handSummary, myName, tableShop, setTableShop, setTableSet, isPrivTable, tableCopyText, tableStatRows, whoOf, findHand, handTargets, cardsConflict, targetLabels, setHandCards } from '../track.js';
 import { openCardPicker } from './cardPicker.js';
 import { infoButtonHTML } from './info.js';
 import { seatImageBlob } from '../seatImage.js';
@@ -66,11 +66,17 @@ function seatHTML(t, i, L) {
  * 札を出す席：オープン・3bet・cold 4bet した人（額）。オープンした人は 3bet（cold 4bet）されたらその後のアクションも
  * [{ seat, role:'オープン額'|'3bet 額'|'4bet 額', resp:'3'|'c4'|null, vs:相手の席 }]
  */
+// プライベート卓（v1.64.0〜。ユーザー指定）：額は聞かない。3bet（cold 4bet）を受けたオープンの人の対応だけ（noAmt）
 function pillNeeds(t, L) {
   if (!L.ok) return [];
   const f = raiseFlow(t, L);
   const out = [];
   const add = (i, role, resp = null, vs = null) => { if (i != null && t.seats[i]) out.push({ seat: i, role, resp, vs }); };
+  if (isPrivTable(t)) {
+    if (f.three != null) add(f.open, '', f.four != null ? 'c4' : '3', f.four ?? f.three);
+    out.forEach((n) => { n.noAmt = true; });
+    return out;
+  }
   add(f.open, 'オープン額', f.four != null ? 'c4' : f.three != null ? '3' : null, f.four ?? f.three);
   add(f.three, '3bet 額');
   add(f.four, '4bet 額');
@@ -82,10 +88,10 @@ const bbText = (amt, rate) => (amt && rate?.bb ? `${fmtRatio(amt / rate.bb)}bb` 
 function pillHTML(t, need, rate, on) {
   const amt = Number(t.amts[need.seat]) || 0;
   const resp = t.resp[need.seat];
-  const a = amt ? amt.toLocaleString() : '額 ?'; // 入れた額そのまま（v46〜。bb の倍率は数字入力の中に出す）
+  const a = need.noAmt ? '' : amt ? amt.toLocaleString() : '額 ?'; // 入れた額そのまま（v46〜。bb の倍率は数字入力の中に出す）
   const b = need.resp ? (resp ? `${respLabel(need)}→${respText(need, resp)}` : `${respLabel(need)}に ?`) : '';
-  const done = amt && (!need.resp || resp);
-  return `<button class="tk-pill ${done ? 'is-done' : ''} ${on ? 'is-on' : ''}" data-pill="${need.seat}">${esc(a)}${b ? `・${esc(b)}` : ''}</button>`;
+  const done = (need.noAmt || amt) && (!need.resp || resp);
+  return `<button class="tk-pill ${done ? 'is-done' : ''} ${on ? 'is-on' : ''}" data-pill="${need.seat}">${esc([a, b].filter(Boolean).join('・'))}</button>`;
 }
 const PAD_KEYS = ['7', '8', '9', '4', '5', '6', '1', '2', '3', '00', '0', 'del'];
 
@@ -248,12 +254,17 @@ function shopSheet({ onChange, say }) {
   });
 }
 
+/** 卓から新しく登録するときに最初から入れる所属（卓の店舗。プライベートは所属に付けないので入れない。v1.64.0〜） */
+const shopPreset = (t) => { const sh = tableShop(t); return sh && !isPrivAff(sh.aff) ? sh.aff.id : null; };
+
 /** 卓の中央の店舗・レーキ（v52〜）。店舗が未設定なら「店舗 ?」、レーキが未設定なら「レーキ ?」（黄色の点線） */
 function shopHTML(t) {
   const sh = tableShop(t);
   if (!sh) return '<button class="tk-shop is-unset" data-act="shop" aria-label="店舗・レーキを決める"><span class="tk-q">店舗 ?</span></button>';
   const lines = sh.set ? rakeLines(sh.set.rake) : [];
-  return `<button class="tk-shop" data-act="shop" aria-label="店舗・レーキを変える"><b>${esc(sh.aff.name)}</b>${lines.length ? lines.map((l) => `<span>${esc(l)}</span>`).join('') : '<span class="tk-q">レーキ ?</span>'}</button>`;
+  // プライベートはレーキがないことが多いので「レーキ ?」を出さない（v1.64.0〜。AI 判断）
+  const q = isPrivAff(sh.aff) ? '' : '<span class="tk-q">レーキ ?</span>';
+  return `<button class="tk-shop" data-act="shop" aria-label="店舗・レーキを変える"><b>${esc(sh.aff.name)}</b>${lines.length ? lines.map((l) => `<span>${esc(l)}</span>`).join('') : q}</button>`;
 }
 
 /** 長押しの詳細：VPIP・PFR・3bet・Ft3・ハンド数。割合の下に分子/分母（v54〜。ユーザー指定） */
@@ -419,7 +430,65 @@ function freePlayers(t, seatedOnly) {
   const at = new Set(t.seats.filter((s) => s?.kind === 'player').map((s) => s.id));
   return state.players.filter((p) => !at.has(p.id) && (!seatedOnly || isSeated(p))).sort((a, b) => collator.compare(a.name, b.name));
 }
-const playerRow = (p) => ({ v: `p:${p.id}`, html: `${isSeated(p) ? '<b class="pp-star">★</b>' : ''}${esc(p.name)}`, sub: p.affiliationIds.map(affName).join('・') });
+const playerRow = (p) => ({ v: `p:${p.id}`, html: esc(p.name), sub: p.affiliationIds.map(affName).join('・') }); // ★の印は v1.64.0 でなくした
+
+/**
+ * 座らせるプレイヤーを選ぶシート（v1.64.0〜。ユーザー指定）：タブ「全て」「所属…」「REG」「履歴」
+ * 所属のタブ＝プライベート・REG 以外の所属全部（レーキの組がなくても出す。v1.64.2〜 ユーザー指定。v1.64.1 は組がある所属だけだった）。
+ * 並びは所属の順、REG は所属の後。最初は今の卓の店舗のタブ（なければ全て。AI 判断）
+ * 履歴＝一覧の履歴タブと同じ記録（計測卓に座らせた日。90日分）を新しい日付から。cands：選べるプレイヤー、onPick('p:id')
+ */
+function pickPlayerSheet(t, { title, sub = '', hint = '', cands, onPick }) {
+  const sh = tableShop(t);
+  const shops = state.affiliations.filter((a) => !isFixedAff(a));
+  const reg = state.affiliations.find(isRegAff);
+  const tabs = [{ id: 'all', label: '全て' }, ...shops.map((a) => ({ id: `aff:${a.id}`, label: a.name })), ...(reg ? [{ id: `aff:${reg.id}`, label: reg.name }] : []), { id: 'hist', label: '履歴' }];
+  let tab = sh && tabs.some((x) => x.id === `aff:${sh.aff.id}`) ? `aff:${sh.aff.id}` : 'all';
+  const ids = new Set(cands.map((p) => p.id));
+  const rowHTML = (p) => `<button class="pick-row tk-m-row" data-v="p:${esc(p.id)}"><span class="pick-name">${esc(p.name)}</span><span class="pp-aff">${esc(p.affiliationIds.map(affName).join('・'))}</span></button>`;
+  const none = (msg) => `<div class="hint pick-empty">${msg}</div>`;
+  const body = () => {
+    if (tab === 'hist') {
+      const byDay = new Map();
+      const hist = [...state.history].sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : (b.at || 0) - (a.at || 0)));
+      for (const h of hist) {
+        if (!ids.has(h.playerId)) continue;
+        if (!byDay.has(h.day)) byDay.set(h.day, []);
+        const arr = byDay.get(h.day);
+        if (!arr.includes(h.playerId)) arr.push(h.playerId);
+      }
+      if (!byDay.size) return none('履歴がありません');
+      return [...byDay].map(([day, pids]) => `<div class="tk-m-sep">${esc(dayLabel(day))}</div>${pids.map((id) => rowHTML(findPlayer(id))).join('')}`).join('');
+    }
+    const list = tab === 'all' ? cands : cands.filter((p) => p.affiliationIds.includes(tab.slice(4)));
+    return list.length ? list.map(rowHTML).join('') : none('該当するプレイヤーがいません');
+  };
+  openSheet({
+    cls: 'tk-side',
+    render(el, close) {
+      const draw = () => {
+        el.innerHTML = `
+          <div class="sheet-grip"></div>
+          <div class="tk-m-headrow"><h2 class="sheet-title">${esc(title)}${sub ? `<small class="tk-m-sub">${esc(sub)}</small>` : ''}</h2></div>
+          ${hint ? `<small class="hint tk-m-hint">${esc(hint)}</small>` : ''}
+          <nav class="tabs tk-pp-tabs">${tabs.map((x) => `<button class="tab ${x.id === tab ? 'active' : ''}" data-tab="${esc(x.id)}">${esc(x.label)}</button>`).join('')}</nav>
+          <div class="pick-list tk-m-list tk-pp-list">${body()}</div>
+          <button class="btn btn-block" data-act="close">やめる</button>`;
+        el.querySelector('.tk-pp-tabs .tab.active')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+      };
+      draw();
+      el.addEventListener('click', (e) => {
+        if (e.target.closest('[data-act="close"]')) { close(); return; }
+        const tb = e.target.closest('[data-tab]');
+        if (tb) { tab = tb.dataset.tab; draw(); return; }
+        const b = e.target.closest('[data-v]');
+        if (!b) return;
+        close();
+        onPick(b.dataset.v);
+      });
+    },
+  });
+}
 
 /** 今の時刻「21:35」（v55〜。卓の左上） */
 const clockText = () => { const d = new Date(); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
@@ -467,11 +536,11 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
         const resp = t.resp[i];
         return `<div class="tk-pad" data-pad="${i}">
           <div class="tk-pad-head"><span class="tk-pad-grip" aria-label="動かす">⋮⋮</span><span class="tk-pad-title">${i + 1}番 ${esc(shortName(t.seats[i]))}（${esc(L.labels[i] || '')}）</span><button class="tk-pad-x" data-pad-act="close" aria-label="閉じる">${icon.close}</button></div>
-          <div class="tk-pad-label">${need.role}</div>
-          <div class="tk-pad-disp"><small>${esc(bbText(amt, rate))}</small><b>${amt ? amt.toLocaleString() : '0'}</b></div>
+          ${need.noAmt ? '' : `<div class="tk-pad-label">${need.role}</div>
+          <div class="tk-pad-disp"><small>${esc(bbText(amt, rate))}</small><b>${amt ? amt.toLocaleString() : '0'}</b></div>`}
           ${need.resp ? `<div class="tk-pad-label">${respLabel(need)}（${need.vs + 1}番）に</div>
           <div class="tk-pad-resp">${['f', 'c', 'r'].map((a) => `<button class="${resp === a ? 'on' : ''}" data-resp="${a}">${respText(need, a)}</button>`).join('')}</div>` : ''}
-          <div class="tk-pad-keys">${PAD_KEYS.map((k) => `<button data-key="${k}" ${k === 'del' ? 'aria-label="1文字消す"' : ''}>${k === 'del' ? '⌫' : k}</button>`).join('')}</div>
+          ${need.noAmt ? '' : `<div class="tk-pad-keys">${PAD_KEYS.map((k) => `<button data-key="${k}" ${k === 'del' ? 'aria-label="1文字消す"' : ''}>${k === 'del' ? '⌫' : k}</button>`).join('')}</div>`}
           <button class="tk-pad-ok" data-pad-act="close">OK</button>
         </div>`;
       };
@@ -743,19 +812,20 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
         if (!plain && isTmp(t, s)) { openConfirm({ aid: s.aid, ...confirmOpts }); return; }
         const btnRow = t.button === i ? [] : [{ v: 'button', label: s && !s.away ? 'ここをボタンにする' : 'ここをボタンにする（デッドボタン）' }];
         if (!s) {
+          // 今日この卓に座った人（今は座っていない人）を先に。ほかは「プレイヤーから選ぶ」（タブ付き。v1.64.0〜）
           const seated = freePlayers(t, true);
-          const others = freePlayers(t, false).filter((p) => !isSeated(p));
+          const free = freePlayers(t, false);
           const rows = [
             { sep: '座らせる' },
             ...seated.map(playerRow),
             ...(t.seats.some((x) => x?.kind === 'me') ? [] : [{ v: 'me', label: myLabel(), cls: 'tk-m-me' }]),
             { v: 'anon', label: '名前なし（あとで登録できます）' },
             { v: 'new', label: '新しく登録して座らせる' },
-            ...(others.length ? [{ v: 'others', label: '同卓者以外から選ぶ' }] : []),
+            ...(free.length ? [{ v: 'others', label: 'プレイヤーから選ぶ' }] : []),
             { sep: 'ボタン' },
             ...btnRow,
           ];
-          pickSheet({ title: `${i + 1}番の席`, sub: '空席', hint: seated.length ? '' : '同卓（★）のプレイヤーがいないので、下から選んでください', rows, onPick: (v) => onEmptyPick(i, v) });
+          pickSheet({ title: `${i + 1}番の席`, sub: '空席', rows, onPick: (v) => onEmptyPick(i, v) });
           return;
         }
         const rows = [
@@ -793,11 +863,11 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
         if (v.startsWith('p:')) { sit(t, i, { kind: 'player', id: v.slice(2) }); save(); return; }
         if (v === 'new') {
           // 卓の店舗の所属を最初から入れる（v52〜）
-          openEditor({ presetAffId: tableShop(t)?.aff.id || null, onSaved: (id) => { const tt = ensureTable(); if (!tt.seats[i]) sit(tt, i, { kind: 'player', id }, { shop: false }); save(); } });
+          openEditor({ presetAffId: shopPreset(t), onSaved: (id) => { const tt = ensureTable(); if (!tt.seats[i]) sit(tt, i, { kind: 'player', id }, { shop: false }); save(); } });
           return;
         }
         if (v === 'others') {
-          pickSheet({ title: `${i + 1}番の席に座らせる`, sub: '同卓者以外', rows: freePlayers(t, false).filter((p) => !isSeated(p)).map(playerRow), onPick: (pv) => onEmptyPick(i, pv) });
+          pickPlayerSheet(t, { title: `${i + 1}番の席に座らせる`, cands: freePlayers(t, false), onPick: (pv) => onEmptyPick(i, pv) });
         }
       };
 
@@ -819,14 +889,14 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
         }
         if (v === 'register' && s.kind === 'anon') {
           const aid = s.aid;
-          openEditor({ presetName: t.anons?.[aid]?.name || '', presetAffId: tableShop(t)?.aff.id || null, onSaved: (id) => { anonToPlayer(ensureTable(), aid, id, { shop: false }); save(); } });
+          openEditor({ presetName: t.anons?.[aid]?.name || '', presetAffId: shopPreset(t), onSaved: (id) => { anonToPlayer(ensureTable(), aid, id, { shop: false }); save(); } });
           return;
         }
         if (v === 'attach' && s.kind === 'anon') {
           const aid = s.aid;
-          pickSheet({
+          pickPlayerSheet(t, {
             title: '付け替えるプレイヤー', sub: `${i + 1}番の名前なしの人`, hint: 'この人の計測と HH は、選んだプレイヤーに足されます',
-            rows: freePlayers(t, false).map(playerRow),
+            cands: freePlayers(t, false),
             onPick: (pv) => { anonToPlayer(ensureTable(), aid, pv.slice(2)); save(); },
           });
         }
@@ -932,7 +1002,8 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
           if (!layout(t).ok) { say(t.button == null ? '先にボタンの位置を決めてください（席を長押し）' : '参加している人が2人以上必要です'); return; }
           cycleAct(t, i);
           // raise にして額がまだなら、すぐに小さな数字入力を開く（v54〜。ユーザー指定。札が出る席＝オープン・3bet・cold 4bet だけ）
-          if (t.acts[i] === 'r' && !(Number(t.amts?.[i]) > 0) && pillNeeds(t, layout(t)).some((n) => n.seat === i)) { commit(); openPad(i); }
+          // プライベート卓は額を聞かないので開かない（v1.64.0〜）
+          if (t.acts[i] === 'r' && !(Number(t.amts?.[i]) > 0) && pillNeeds(t, layout(t)).some((n) => n.seat === i && !n.noAmt)) { commit(); openPad(i); }
           else save();
           return;
         }

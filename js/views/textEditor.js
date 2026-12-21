@@ -17,6 +17,7 @@ export function openTextEditor({ playerId, field }) {
 
   openSheet({
     kind: 'page',
+    dirty: () => value.replace(/\s+$/, '') !== initial.replace(/\s+$/, ''),
     // 開いたときに末尾へ足す改行だけなら「変更なし」とみなす
     guard: async () =>
       value.replace(/\s+$/, '') === initial.replace(/\s+$/, '') ||

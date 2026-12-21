@@ -1,10 +1,11 @@
 // プレイヤー一覧画面
-import { state, isSeated, affName, tagName, findPlayer, ymd, tbSide, fadeBefore, handsMax } from '../store.js';
+import { state, affName, tagName, findPlayer, ymd, businessDay, tbSide, fadeBefore, handsMax, memberAffs } from '../store.js';
 import { esc, groupByRatio, groupRFI, splitByRate, rfiRatio, tbRatio, dayLabel, rfiFaced } from '../format.js';
 import { comboHandHTML } from '../cards.js';
 import { icon } from '../icons.js';
 import { backupDue } from '../backupAlert.js';
 import { infoButtonHTML } from './info.js';
+import { IS_BETA } from '../channel.js';
 import { statRates, statText } from '../track.js';
 
 const collator = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' });
@@ -12,8 +13,8 @@ const collator = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' })
 export function tabsList() {
   return [
     { id: 'all', label: '全て' },
-    { id: 'seated', label: '同卓' },
-    ...state.affiliations.map((a) => ({ id: 'aff:' + a.id, label: a.name })),
+    // 「同卓」タブは v1.64.0 でなくした（計測卓で座らせる・卓から詳細を開けるため。ユーザー指定）
+    ...memberAffs().map((a) => ({ id: 'aff:' + a.id, label: a.name })), // プライベート（店舗だけ）は出さない（v1.64.0〜）
     { id: 'recent', label: '更新順' },
     { id: 'history', label: '履歴' },
   ];
@@ -28,8 +29,7 @@ export function filtersActive() {
 export function visiblePlayers(tab) {
   const s = state.settings;
   let list = state.players;
-  if (tab === 'seated') list = list.filter(isSeated);
-  else if (tab.startsWith('aff:')) {
+  if (tab.startsWith('aff:')) {
     const id = tab.slice(4);
     list = list.filter((p) => p.affiliationIds.includes(id));
   }
@@ -152,9 +152,9 @@ function vpipStatLine(p) {
   return `<div class="stat stat-vpip"><span class="stat-k">VPIP</span><div class="stat-v"><div class="grp"><b class="vp-num">${statText(r)}</b><span class="vp-hands">（${r.hands}ハンド）</span></div></div></div>`;
 }
 
+// 同卓の★（ボタン・左の線）は v1.64.0 でなくした（ユーザー指定）。今日卓に座ったかは裏で残す（store.js の seatedDay）
 export function playerItemHTML(p, selectedId) {
   oldBefore = fadeBefore();
-  const seated = isSeated(p);
   const affs = p.affiliationIds.map((id) => `<span class="chip chip-aff">${esc(affName(id))}</span>`).join('');
   const tags = state.tags
     .filter((t) => p.tagIds.includes(t.id))
@@ -169,7 +169,7 @@ export function playerItemHTML(p, selectedId) {
   ].join('');
 
   return `
-  <article class="pl ${p.id === selectedId ? 'sel' : ''} ${seated ? 'is-seated' : ''} ${marks ? 'has-marks' : ''}" data-act="open" data-id="${p.id}">
+  <article class="pl ${p.id === selectedId ? 'sel' : ''} ${marks ? 'has-marks' : ''}" data-act="open" data-id="${p.id}">
     <div class="pl-head">
       <div class="pl-name-wrap">
         <span class="pl-name">${esc(p.name)}</span>
@@ -179,7 +179,6 @@ export function playerItemHTML(p, selectedId) {
       </div>
       <div class="pl-acts">
         ${p.threebet.length ? `<button class="tb-view ${p.tbView === 'amount' ? 'is-amount' : ''}" data-act="tbview" aria-label="3betの表示切り替え"><small>3bet</small>${p.tbView === 'amount' ? '額' : 'x'}</button>` : ''}
-        <button class="ic star ${seated ? 'on' : ''}" data-act="seat" aria-label="同卓">${icon.star}</button>
         <button class="ic" data-act="edit" aria-label="編集">${icon.pen}</button>
         <button class="ic" data-act="del" aria-label="削除">${icon.trash}</button>
       </div>
@@ -198,23 +197,39 @@ export function playerItemHTML(p, selectedId) {
   </article>`;
 }
 
-/** 更新順タブ用：名前の1行だけ（名前・HH・★・ペン・ゴミ箱） */
+/** 更新順タブ用：名前の1行だけ（名前・HH・ペン・ゴミ箱） */
 function compactItemHTML(p, selectedId) {
-  const seated = isSeated(p);
   return `
-  <article class="pl pl-compact ${p.id === selectedId ? 'sel' : ''} ${seated ? 'is-seated' : ''}" data-act="open" data-id="${p.id}">
+  <article class="pl pl-compact ${p.id === selectedId ? 'sel' : ''}" data-act="open" data-id="${p.id}">
     <div class="pl-head">
       <div class="pl-name-wrap">
         <span class="pl-name">${esc(p.name)}</span>
         <button class="hh-btn" data-act="hh" aria-label="HH自動入力"><span>HH</span></button>
       </div>
       <div class="pl-acts">
-        <button class="ic star ${seated ? 'on' : ''}" data-act="seat" aria-label="同卓">${icon.star}</button>
         <button class="ic" data-act="edit" aria-label="編集">${icon.pen}</button>
         <button class="ic" data-act="del" aria-label="削除">${icon.trash}</button>
       </div>
     </div>
   </article>`;
+}
+
+/**
+ * 今計測卓に座っている人（一時離席も）を一番上に（v1.64.0〜。同卓タブの代わり。ユーザー指定）
+ * 全て・所属のタブ。座っている人は席の番号順、見出し「同卓者」（v1.64.2〜 ユーザー指定）「そのほか」で分ける（AI 判断）。卓に誰もいなければ今まで通り
+ */
+function tableIds() {
+  const t = state.table;
+  if (!t || t.day !== businessDay() || !Array.isArray(t.seats)) return [];
+  return t.seats.filter((x) => x?.kind === 'player').map((x) => x.id);
+}
+function withTableFirst(list, item) {
+  const ids = tableIds();
+  const at = ids.map((id) => list.find((p) => p.id === id)).filter(Boolean);
+  if (!at.length) return list.map(item).join('');
+  const rest = list.filter((p) => !ids.includes(p.id));
+  return `<div class="day-sep pl-sep pl-sep-tk"><span>同卓者</span><em>${at.length}人</em></div>${at.map(item).join('')}`
+    + (rest.length ? `<div class="day-sep pl-sep"><span>そのほか</span><em>${rest.length}人</em></div>${rest.map(item).join('')}` : '');
 }
 
 /** 更新順：最終更新の日付ごとに区切る（0時で日付が変わる） */
@@ -242,7 +257,7 @@ function historyHTML(selectedId) {
       if (!byDay.has(h.day)) byDay.set(h.day, []);
       byDay.get(h.day).push(p);
     });
-  if (!byDay.size) return empty('同卓履歴はまだありません', '★をONにすると、その日の履歴に残ります（90日間保存）');
+  if (!byDay.size) return empty('同卓履歴はまだありません', '計測卓に座らせると、その日の履歴に残ります（90日間保存）');
   return [...byDay.entries()]
     .map(([day, ps]) => `<div class="day-sep"><span>${dayLabel(day)}</span><em>${ps.length}人</em></div>${ps.map((p) => playerItemHTML(p, selectedId)).join('')}`)
     .join('');
@@ -268,15 +283,14 @@ export function listPaneHTML(ui) {
   else if (ui.tab === 'recent') body = recentHTML(ui.selectedId);
   else {
     const list = visiblePlayers(ui.tab);
-    if (list.length) body = list.map((p) => playerItemHTML(p, ui.selectedId)).join('');
+    if (list.length) body = withTableFirst(list, (p) => playerItemHTML(p, ui.selectedId));
     else if (!state.players.length) body = empty('プレイヤーがいません', '右下の＋から追加できます');
-    else if (ui.tab === 'seated') body = empty('今日の同卓者はいません', '★をタップすると同卓になります');
     else body = empty('該当するプレイヤーがいません', filtersActive() ? '表示設定の絞り込みを確認してください' : '');
   }
 
   return `
     <header class="topbar">
-      <h1>Players</h1>
+      <h1>Players${IS_BETA ? '<span class="beta-badge" aria-label="テスト用アプリ">β</span>' : ''}</h1>
       <button class="ic tk-entry" data-act="table" aria-label="計測卓">${icon.table}</button>
       <span class="topbar-sp"></span>
       ${infoButtonHTML()}

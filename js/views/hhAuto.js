@@ -565,6 +565,7 @@ export function openHHAuto({ playerId, table = false, hand = null, onHeld = null
   // 保留から戻るときも同じ入力内容で開き直す
   const openPage = () => openSheet({
     kind: 'page',
+    dirty: isDirty,
     // Androidの戻るボタン：前の画面へ。最初の画面なら破棄の確認
     guard: async () => {
       if (stack.length > 1) { goBack(); return false; }

@@ -89,6 +89,7 @@ export function openHHEditor({ playerId, edit = null, only = null, three = false
 
   openSheet({
     kind: 'page',
+    dirty: isDirty,
     guard: async () =>
       !isDirty() ||
       confirmDialog({ title: '入力内容を破棄しますか？', message: '追加・保存していない内容は失われます。', okText: '破棄', danger: true }),

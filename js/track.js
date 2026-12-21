@@ -1,6 +1,6 @@
 // 計測卓：席・ボタン・プリフロップの最初のアクションから VPIP / PFR / 3bet を数える
 // 画面は views/table.js。ここは計算と卓の操作、計測の表示用の文字・表（commit は呼ぶ側で行う）
-import { state, businessDay, findPlayer, cleanAppNames, uid, useRate, seatOk, POSITIONS, findRakeSet, shopAff, isRegAff, tbSide } from './store.js';
+import { state, businessDay, findPlayer, cleanAppNames, uid, useRate, seatOk, POSITIONS, findRakeSet, shopAff, isRegAff, isPrivAff, tbSide, PRIV_DAYS_MAX } from './store.js';
 import { esc, fmtRatio, rateLabel, groupRFI } from './format.js';
 import { hasSame } from './dedup.js';
 
@@ -31,7 +31,8 @@ const BACK_POS = ['CO', 'HJ', 'LJ', 'MP'];
              tmp：スクショから読んで「仮」で座らせた人（確定するまで。v44〜）
                   { text（読んだ名前）, unread（読めなかった）, cands:[候補], similar:[似ている名前の候補] }
                   候補 = { who:{ kind:'player', id } | { kind:'me' }, why:'name'|'app'|'similar'|'seat', by? }
-   undo:     [{ button, oneBig, straddle, acts, rows:[{ seat, who, pos, act, d }], amts, resp, board, rate, recs, cards, hid }]（新しいものが最後。5回まで。cards・hid は v56〜）
+   undo:     [{ button, oneBig, straddle, acts, rows:[{ seat, who, pos, act, d }], amts, resp, board, rate, recs, cards, hid, priv? }]（新しいものが最後。5回まで。cards・hid は v56〜）
+             priv：プライベート卓で数えたハンドの営業日（日付ごとの数字 state.privDays に足した日。「戻る」でそこから引く。v1.64.0〜）
              rows はプリフロップのアクション順。HH の入力（v47〜 リストから選んだハンド）にも使う（seat・act・straddle は v43〜）
              amts・resp・board・rate・recs は v45〜。recs＝「次へ」で自動で作った記録 [{ who, kind, id }]（「戻る」で消す）
    hands:    今日数えたハンド数
@@ -290,13 +291,60 @@ function touch(who, now) {
   if (who?.kind === 'player') { const p = findPlayer(who.id); if (p) p.updatedAt = now; }
 }
 
+// ---------- プライベート卓（v1.64.0〜。ユーザー指定） ----------
+// 店舗が「プライベート」の卓：額を聞かない（3bet を受けたオープンの人の対応だけ聞く。table.js）・「次へ」で記録を作らない・
+// 日付ごとの数字（state.privDays。store.js の冒頭のコメント）にも足す。プレイヤーの数字（stats）にも今まで通り足す（ユーザー指定）
+export const isPrivTable = (t) => isPrivAff(tableShop(t)?.aff);
+const privKey = (who) => (who.kind === 'player' ? `p:${who.id}` : who.kind === 'me' ? 'me' : `a:${who.aid}`);
+function privName(t, who, seat) {
+  if (who.kind === 'player') return findPlayer(who.id)?.name || '';
+  if (who.kind === 'me') return myName();
+  const a = t.anons?.[who.aid];
+  return a?.name ? `名前なし（${a.name}）` : `名前なし（${seat + 1}番）`;
+}
+const PRIV_F = ['h', 'v', 'p', 'to', 't', 'fo', 'ff'];
+/** 日付ごとの数字に足す（sign=-1 で引く）。数えた人がいなくなった日は消す。新しい日付から PRIV_DAYS_MAX 個まで */
+function addPriv(t, day, rows, sign) {
+  if (!Array.isArray(state.privDays)) state.privDays = [];
+  let d = state.privDays.find((x) => x.day === day);
+  if (!d) {
+    if (sign < 0) return;
+    d = { day, rows: {} };
+    state.privDays.push(d);
+    state.privDays.sort((a, b) => (a.day < b.day ? 1 : -1));
+    state.privDays.splice(PRIV_DAYS_MAX);
+  }
+  for (const r of rows) {
+    if (!r.who) continue;
+    const k = privKey(r.who);
+    const o = d.rows[k] || (sign > 0 ? (d.rows[k] = { who: { ...r.who }, name: privName(t, r.who, r.seat), h: 0, v: 0, p: 0, to: 0, t: 0, fo: 0, ff: 0 }) : null);
+    if (!o) continue;
+    if (sign > 0 && r.who.kind === 'player') o.name = privName(t, r.who, r.seat) || o.name;
+    for (const f of PRIV_F) o[f] = Math.max(0, (o[f] || 0) + sign * (r.d[f] || 0));
+    if (!o.h) delete d.rows[k];
+  }
+  if (!Object.keys(d.rows).length) state.privDays = state.privDays.filter((x) => x !== d);
+}
+/** 名前なしの人を登録・付け替え・自分にしたとき、日付ごとの数字もその人に移す（同じ日にすでにあれば足す） */
+function movePriv(t, aid, to) {
+  const from = `a:${aid}`, k = privKey(to);
+  for (const d of state.privDays || []) {
+    const a = d.rows[from];
+    if (!a) continue;
+    delete d.rows[from];
+    const o = d.rows[k] || (d.rows[k] = { who: { ...to }, name: privName(t, to, 0), h: 0, v: 0, p: 0, to: 0, t: 0, fo: 0, ff: 0 });
+    for (const f of PRIV_F) o[f] += a[f] || 0;
+  }
+}
+
 /** 「次へ」：計測を保存して、ボタンを次の参加者へ動かす。保存できないときは理由を返す */
 export function nextHand(t) {
   const L = layout(t);
   if (t.button == null) return { error: 'ボタンの位置を決めてください（席を長押し →「ここをボタンにする」）' };
   if (!L.ok) return { error: '参加している人が2人以上必要です' };
   const res = computeHand(t, L);
-  const recDefs = handRecords(t, L);
+  const priv = isPrivTable(t) ? businessDay() : null;
+  const recDefs = priv ? [] : handRecords(t, L); // プライベート卓では記録を作らない（ユーザー指定）
   const now = Date.now();
   const rows = [];
   for (const r of res.rows) {
@@ -306,6 +354,7 @@ export function nextHand(t) {
     touch(r.who, now);
     rows.push({ seat: r.seat, who: r.who, pos: r.pos, act: r.act, d: r.d });
   }
+  if (priv) addPriv(t, priv, rows, 1);
   // 記録を作る（まったく同じ記録があれば足さない）
   const recs = [];
   for (const r of recDefs) {
@@ -323,7 +372,7 @@ export function nextHand(t) {
   }
   t.undo.push({ button: t.button, oneBig: t.oneBig, straddle: !!t.straddle, acts: { ...t.acts }, rows,
     amts: { ...(t.amts || {}) }, resp: { ...(t.resp || {}) }, board: [...(t.board || [])], rate: tableRate(t), recs,
-    cards: { ...(t.cards || {}) }, hid: t.hid || uid('k') });
+    cards: { ...(t.cards || {}) }, hid: t.hid || uid('k'), ...(priv ? { priv } : {}) });
   while (t.undo.length > UNDO_MAX) t.undo.shift();
   t.hands += 1;
   t.button = nextActive(t, t.button);
@@ -337,6 +386,7 @@ export function undoHand(t) {
   const u = t.undo.pop();
   if (!u) return false;
   for (const r of u.rows) { const st = statsOf(t, r.who); if (st) addStats(st, r.pos, r.d, -1); }
+  if (u.priv) addPriv(t, u.priv, u.rows, -1);
   // 自動で作った記録を消す（付け替え・削除で見つからなければ何もしない）
   for (const r of u.recs || []) {
     const target = recTarget(t, r.who);
@@ -387,7 +437,7 @@ const regPlayer = (p) => (p.affiliationIds || []).some((id) => isRegAff(state.af
 function addShopAff(t, playerId) {
   const sh = tableShop(t);
   const p = findPlayer(playerId);
-  if (!sh || !p || regPlayer(p)) return false;
+  if (!sh || !p || regPlayer(p) || isPrivAff(sh.aff)) return false; // プライベートは所属に足さない（v1.64.0〜）
   if (!Array.isArray(p.affiliationIds)) p.affiliationIds = [];
   if (p.affiliationIds.includes(sh.aff.id)) return false;
   p.affiliationIds.push(sh.aff.id);
@@ -496,6 +546,7 @@ export function anonToMe(t, aid) {
   const a = t.anons[aid];
   if (!a) return false;
   for (const [pos, d] of Object.entries(a.stats)) addStats(state.me.stats, pos, d, 1);
+  movePriv(t, aid, { kind: 'me' });
   for (const u of t.undo) for (const r of u.rows) if (r.who?.kind === 'anon' && r.who.aid === aid) r.who = { kind: 'me' };
   const i = t.seats.findIndex((s) => s?.kind === 'anon' && s.aid === aid);
   const away = i >= 0 && t.seats[i].away;
@@ -566,6 +617,7 @@ export function anonToPlayer(t, aid, playerId, { shop = true } = {}) {
   if (!p || !a) return false;
   p.stats ||= {};
   for (const [pos, d] of Object.entries(a.stats)) addStats(p.stats, pos, d, 1);
+  movePriv(t, aid, { kind: 'player', id: playerId });
   // 計測卓から入れた HH も移す（まったく同じ HH があれば足さない）
   for (const h of a.hh || []) if (!hasSame(p, 'hh', h)) p.hh.push(h);
   // 計測卓で自動で作った記録（RFI・cc・3bet）も移す
@@ -881,6 +933,45 @@ export function tableCopyText(t, now = new Date()) {
   const { head, rows } = tableStatRows(t, now);
   const lines = rows.map((x) => `${x.seat + 1}番 ${x.name}：${x.stats ? `${x.stats}（${x.hands}h）` : '-'}`);
   return { text: [head, ...lines].join('\n'), n: lines.length };
+}
+
+/**
+ * プライベート卓の日付ごとの数字（システムの「プライベート卓」タブ。v1.64.0〜）
+ * 1日分の行：[{ name, me, hands, vpip, pfr, tb, ft3, h, v, p, to, t, fo, ff }]。ハンド数の多い順（同じなら名前順。AI 判断）
+ * 名前はプレイヤーなら今の名前（消えていれば数えたときの名前）、自分は今の自分の名前
+ */
+export function privDayRows(day) {
+  const d = (state.privDays || []).find((x) => x.day === day);
+  if (!d) return [];
+  const rows = Object.values(d.rows).map((r) => {
+    const name = r.who.kind === 'player' ? findPlayer(r.who.id)?.name || r.name : r.who.kind === 'me' ? myName() : r.name;
+    return { name, me: r.who.kind === 'me', ...statRates({ x: r }) };
+  });
+  return rows.sort((a, b) => b.hands - a.hands || a.name.localeCompare(b.name, 'ja'));
+}
+/** 日付の表示「12/21（月）」 */
+export function privDayLabel(day) {
+  const [y, m, dd] = day.split('-').map(Number);
+  const w = '日月火水木金土'[new Date(y, m - 1, dd).getDay()];
+  return `${m}/${dd}（${w}）`;
+}
+/**
+ * 書き出し（Excel 用）：見出しの行＋1人1行。sep は '\t'（コピー）か ','（CSV）
+ * 列：日付・名前・ハンド・VPIP・PFR・3bet・Ft3（%）・VPIP 回数・PFR 回数・3bet 回数・3bet 機会・Ft3（fold）回数・Ft3 機会（AI 判断）
+ */
+export function privExportText(days, sep = '\t') {
+  const cell = (v) => {
+    const x = v == null ? '' : String(v);
+    return sep === ',' && /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x.replace(/[\t\n]/g, ' ');
+  };
+  const head = ['日付', '名前', 'ハンド', 'VPIP', 'PFR', '3bet', 'Ft3', 'VPIP回数', 'PFR回数', '3bet回数', '3bet機会', 'Ft3回数', 'Ft3機会'];
+  const lines = [head.map(cell).join(sep)];
+  for (const day of days) {
+    for (const r of privDayRows(day)) {
+      lines.push([day, r.name, r.hands, r.vpip, r.pfr, r.tb, r.ft3, r.v, r.p, r.t, r.to, r.ff, r.fo].map(cell).join(sep));
+    }
+  }
+  return lines.join(sep === ',' ? '\r\n' : '\n');
 }
 
 /** 自分の名前（初期値は「自分」） */

@@ -1,7 +1,12 @@
 // オフライン対応：アプリのファイルを端末に保存しておく
 // 更新時は VERSION を変える（変えなくても、次回起動時に裏で最新に入れ替わる）
-const VERSION = 'v63'; // js/version.js の APP_VERSION と同じにする
-const CACHE = `ngd-pmemo-${VERSION}`;
+const VERSION = 'v1.64.4'; // js/version.js の APP_VERSION と同じにする
+// 配信先（js/channel.js と同じ。テスト用アプリは tools/publish-beta.sh が 'beta' に書き換える。v64〜）
+const CHANNEL = 'prod';
+// 本番 ngd-pmemo-v64 ／ テスト用 ngd-pmemo-beta-v64（同じドメインなので、お互いのキャッシュを消さないよう名前の形を分ける）
+const CACHE_PREFIX = CHANNEL === 'beta' ? 'ngd-pmemo-beta-' : 'ngd-pmemo-';
+const CACHE = `${CACHE_PREFIX}${VERSION}`;
+const OWN_CACHE = new RegExp(`^${CACHE_PREFIX}v\\d+(\\.\\d+)*$`); // ngd-pmemo-v63 も ngd-pmemo-v1.64.0 も
 // 文字認識のライブラリ・学習データ（vendor/。約9MB）は別のキャッシュに、初めて使ったときに保存する
 // アプリを更新しても消さない（中身を入れ替えるときは vendor のフォルダ名とこの名前を変える）
 const OCR_CACHE = 'pmemo-ocr-5.1.1';
@@ -15,6 +20,9 @@ const FILES = [
   'css/style.css',
   'js/app.js',
   'js/version.js',
+  'js/channel.js',
+  'js/changelog.js',
+  'js/whatsNew.js',
   'js/store.js',
   'js/format.js',
   'js/cards.js',
@@ -61,13 +69,14 @@ const FILES = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  // cache: 'reload'：ブラウザの HTTP キャッシュに残った古いファイルを入れないよう、ネットから取り直す（v64〜）
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => (k.startsWith('ngd-pmemo-') && k !== CACHE) || (k.startsWith('pmemo-ocr-') && k !== OCR_CACHE)).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => (OWN_CACHE.test(k) && k !== CACHE) || (k.startsWith('pmemo-ocr-') && k !== OCR_CACHE)).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });

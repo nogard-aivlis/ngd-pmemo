@@ -1,5 +1,6 @@
 // データの保持・保存・日付処理
 // 保存先: 端末内の IndexedDB（外部送信なし）
+import { DB_NAME, PROD_DB_NAME, IS_BETA } from './channel.js';
 
 export const HISTORY_DAYS = 90;
 export const POSITIONS = ['EP', 'MP', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
@@ -62,7 +63,7 @@ export const PF_LABEL = { o: 'オリジナル', c: 'コーラー' };
                // h：数えたハンド数（BB・ストラドルのウォークは数えない）、v：VPIP、p：PFR、to：3bet の機会、t：3bet
      createdAt, updatedAt
    }],
-   affiliations: [{ id, name }],   // 配列順 = 表示順。「REG」はいつもある（削除・名前の変更不可。v51〜。ensureReg）
+   affiliations: [{ id, name }],   // 配列順 = 表示順。「REG」「プライベート」はいつもある（削除・名前の変更不可。v51〜 ensureReg・v1.64.0〜 ensurePriv）
    tags:         [{ id, name }],   // 配列順 = 表示順
    rates:        [{ id, sb, bb, ante }],
    defaultRateId,
@@ -78,7 +79,8 @@ export const PF_LABEL = { o: 'オリジナル', c: 'コーラー' };
                markSize:10〜14（計測卓の分割マーカーの丸の大きさ px。v55〜）,
                listScale:80〜140（一覧の名前・VPIP の行・RFI などの欄の表示の大きさ %。10% 刻み。v60〜）,
                handsMax:4〜16（2刻み）| 0（一覧のハンドの行に出す数。新しいものから。0＝全部。v62〜）,
-               fadeMonths:0〜6（一覧で、これより前の記録の額・ハンドを薄くする（月）。0＝今日の営業日より前。v62〜） }
+               fadeMonths:0〜6（一覧で、これより前の記録の額・ハンドを薄くする（月）。0＝今日の営業日より前。v62〜）,
+               tkColor:{ felt, seat, dealer }（計測卓の色。値は TK_COLORS の id。v1.64.3〜） }
    lastBackupAt：最後に「共有して保存」した時刻（ダウンロードは数えない）
  }
  カードは "As" "Td" "8h" "3c" の形式（ランク + スート s/h/d/c）
@@ -100,11 +102,83 @@ function ensureReg(s) {
 /** その所属が REG か */
 export const isRegAff = (a) => !!a && isRegName(a.name);
 
+// 所属（店舗）の「プライベート」（初めからある店舗。削除・名前の変更はできない。ユーザー指定。v1.64.0〜）
+// 計測卓の店舗がプライベートなら、額を聞かない・記録を作らない・日付ごとの数字（privDays）に残す（track.js）
+// 店舗としてだけ使い、プレイヤーの所属には付けない（選べない・自動で足さない・一覧のタブに出さない。ユーザー指定）
+export const PRIV_NAME = 'プライベート';
+const PRIV_ID = 'a_priv';
+export const isPrivName = (name) => normName(name) === normName(PRIV_NAME);
+export const isPrivAff = (a) => !!a && isPrivName(a.name);
+/** プレイヤーに付けられる所属（プライベート以外） */
+export const memberAffs = () => state.affiliations.filter((a) => !isPrivAff(a));
+/** 削除・名前の変更ができない所属（REG・プライベート） */
+export const isFixedAff = (a) => isRegAff(a) || isPrivAff(a);
+/** 所属の一覧にプライベートがなければ最後に足す（すでにあればそれを使う） */
+function ensurePriv(s) {
+  let a = s.affiliations.find((x) => isPrivName(x?.name));
+  if (!a) {
+    a = { id: s.affiliations.some((x) => x?.id === PRIV_ID) ? uid('a') : PRIV_ID, name: PRIV_NAME };
+    s.affiliations.push(a);
+  }
+  // プレイヤーの所属からは外す（ほかの所属がない人は、所属が0個にならないよう残す。AI 判断）
+  for (const p of s.players || []) {
+    const ids = p.affiliationIds || [];
+    if (ids.includes(a.id) && ids.length > 1) p.affiliationIds = ids.filter((id) => id !== a.id);
+  }
+}
+
+/*
+ プライベート卓の日付ごとの数字（v1.64.0〜。ユーザー指定）
+ state.privDays = [{ day:'YYYY-MM-DD'（営業日）, rows: { key: { who, name, h, v, p, to, t, fo, ff } } }]（新しい日付が先。PRIV_DAYS_MAX 個まで）
+   key：'p:プレイヤーid' | 'me' | 'a:名前なしの aid'。who：{ kind, id? , aid? }。name：数えたときの名前（プレイヤーが消えたとき・名前なしの表示用）
+ ポジションは分けない（合計だけ）。自分・REG の人・名前なしも入れる
+*/
+export const PRIV_DAYS_MAX = 10;
+const PRIV_KEYS = ['h', 'v', 'p', 'to', 't', 'fo', 'ff'];
+function cleanPrivDays(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const d of list) {
+    if (!d || typeof d.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d.day) || out.some((x) => x.day === d.day)) continue;
+    const rows = {};
+    for (const [k, r] of Object.entries(d.rows || {})) {
+      if (!r || typeof r !== 'object' || !r.who?.kind) continue;
+      const o = { who: r.who, name: typeof r.name === 'string' ? r.name : '' };
+      for (const f of PRIV_KEYS) o[f] = Math.max(0, Number(r[f]) || 0);
+      if (o.h > 0) rows[k] = o;
+    }
+    if (Object.keys(rows).length) out.push({ day: d.day, rows });
+  }
+  out.sort((a, b) => (a.day < b.day ? 1 : -1));
+  return out.slice(0, PRIV_DAYS_MAX);
+}
+
+/**
+ * 計測卓の色（v1.64.3〜。ユーザー指定）：テーブル・プレイヤー（席）・ディーラー。システムの計測卓タブで選ぶ。
+ * 値は [id, 名前]。色そのものは CSS（html の data-tk-felt・data-tk-seat・data-tk-dealer）で決める。
+ * 初期はテーブル＝緑・プレイヤー＝濃い灰（今まで通り）・ディーラー＝黒×金（ユーザー指定）
+ */
+export const TK_COLORS = {
+  felt: [['green', '緑'], ['blue', '青'], ['wine', 'ワインレッド'], ['purple', '紫'], ['charcoal', 'チャコール']],
+  seat: [['gray', '濃い灰'], ['navy', '紺'], ['light', '明るい灰'], ['black', '黒'], ['brown', '茶'], ['white', '白']],
+  dealer: [['brown', '茶'], ['black', '黒×金'], ['navy', '紺×銀'], ['red', '赤×金'], ['white', '白×黒']],
+};
+export const TK_COLOR_DEF = { felt: 'green', seat: 'gray', dealer: 'black' };
+const okTkColor = (k, v) => TK_COLORS[k].some(([id]) => id === v);
+export const tkColor = (k) => { const v = state.settings?.tkColor?.[k]; return okTkColor(k, v) ? v : TK_COLOR_DEF[k]; };
+/** 今の色を画面に反映する（html の data-tk-felt など） */
+export function applyTkColors() {
+  const r = document.documentElement;
+  r.dataset.tkFelt = tkColor('felt');
+  r.dataset.tkSeat = tkColor('seat');
+  r.dataset.tkDealer = tkColor('dealer');
+}
+
 export function defaultState() {
   return {
     version: 1,
     players: [],
-    affiliations: [{ id: REG_ID, name: REG_NAME }],
+    affiliations: [{ id: REG_ID, name: REG_NAME }, { id: PRIV_ID, name: PRIV_NAME }],
     tags: [],
     rates: [{ id: 'r_default', sb: 100, bb: 200, ante: 0 }],
     defaultRateId: 'r_default',
@@ -112,7 +186,8 @@ export function defaultState() {
     history: [],
     me: { name: '自分', stats: {}, appNames: [] },
     table: null,
-    settings: { dayStartHour: 5, tagFilter: [], lastBackupAt: null, backupNotify: false, rangeView: 'flat', markSize: 12, listScale: 100, handsMax: 8, fadeMonths: 1 },
+    privDays: [],
+    settings: { dayStartHour: 5, tagFilter: [], lastBackupAt: null, backupNotify: false, rangeView: 'flat', markSize: 12, listScale: 100, handsMax: 8, fadeMonths: 1, tkColor: { ...TK_COLOR_DEF } },
   };
 }
 
@@ -124,7 +199,7 @@ export function subscribe(fn) { listeners.add(fn); return () => listeners.delete
 function emit() { listeners.forEach((fn) => fn()); }
 
 // ---------- 保存 ----------
-const DB_NAME = 'poker-memo';
+// DB の名前は channel.js（本番 poker-memo ／ テスト用 poker-memo-beta。v64〜）
 const OS = 'kv';
 const KEY = 'state';
 
@@ -146,14 +221,92 @@ async function readDB() {
   });
 }
 
-async function writeDB(value) {
+/**
+ * 本番のデータを読むだけ（テスト用アプリの「本番のデータをコピー」。v64〜）
+ * 本番の DB がなければ null。ない DB を作ってしまわないよう（作ると本番のアプリが壊れる）、
+ * databases() で確かめ、それでも作られそうなら中止する。書き込みはしない
+ */
+export async function readProdState() {
+  if (!IS_BETA) return null;
+  try {
+    if (indexedDB.databases) {
+      const list = await indexedDB.databases();
+      if (!list.some((d) => d.name === PROD_DB_NAME)) return null;
+    }
+    const db = await new Promise((res, rej) => {
+      const r = indexedDB.open(PROD_DB_NAME);
+      r.onupgradeneeded = () => r.transaction.abort(); // 本番の DB がないときは作らない
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+    try {
+      if (!db.objectStoreNames.contains(OS)) return null;
+      return await new Promise((res, rej) => {
+        const t = db.transaction(OS, 'readonly').objectStore(OS).get(KEY);
+        t.onsuccess = () => res(t.result || null);
+        t.onerror = () => rej(t.error);
+      });
+    } finally { db.close(); }
+  } catch (e) {
+    console.warn('readProdState', e);
+    return null;
+  }
+}
+
+async function writeDB(value, key = KEY) {
   const db = await openDB();
   return new Promise((res, rej) => {
     const tx = db.transaction(OS, 'readwrite');
-    tx.objectStore(OS).put(value, KEY);
+    if (value === undefined) tx.objectStore(OS).delete(key);
+    else tx.objectStore(OS).put(value, key);
     tx.oncomplete = () => res();
     tx.onerror = () => rej(tx.error);
   });
+}
+
+// ---------- 置き換える前のデータ（「元に戻す」。v1.64.0〜） ----------
+// 「バックアップから復元」「本番のデータをコピー」（テスト用）で置き換える直前のデータを1つだけ残す。
+// 同じ DB の別のキー 'prev' に { at, kind:'restore'|'copy', state }。PREV_DAYS 日を過ぎたら消す（AI 判断）。
+// 戻したら消す（戻した後にもう一度戻す＝やり直しはない。置き換えたデータはファイル・本番から取り直せるため。AI 判断）
+const PREV_KEY = 'prev';
+export const PREV_DAYS = 7;
+export let prevInfo = null; // { at, kind, players }（中身は持たない）
+
+async function readPrev() {
+  const db = await openDB();
+  return new Promise((res, rej) => {
+    const t = db.transaction(OS).objectStore(OS).get(PREV_KEY);
+    t.onsuccess = () => res(t.result || null);
+    t.onerror = () => rej(t.error);
+  });
+}
+const prevExpired = (v) => !v?.state || !(Date.now() - v.at < PREV_DAYS * 864e5);
+
+/** 今のデータを残してから s に置き換える（kind：'restore' | 'copy'） */
+export async function replaceKeeping(s, kind) {
+  if (persistEnabled) {
+    try {
+      const at = Date.now();
+      await writeDB({ at, kind, state: JSON.parse(JSON.stringify(state)) }, PREV_KEY);
+      prevInfo = { at, kind, players: state.players.length };
+    } catch (e) {
+      console.error('prev save failed', e);
+      prevInfo = null;
+    }
+  }
+  replaceState(s, { persist: true });
+}
+
+/** 置き換える前のデータに戻す。戻せたら true */
+export async function undoReplace() {
+  let v = null;
+  try { v = await readPrev(); } catch (e) { console.error('prev read failed', e); }
+  if (prevExpired(v)) { prevInfo = null; return false; }
+  replaceState(v.state, { persist: true });
+  await flush();
+  prevInfo = null;
+  await writeDB(undefined, PREV_KEY).catch((e) => console.error('prev delete failed', e));
+  return true;
 }
 
 /**
@@ -195,6 +348,7 @@ export const handsMax = () => (HANDS_MAXES.includes(state.settings?.handsMax) ? 
 /** 一覧で古い記録を薄くする期間（月）。0＝今日の営業日より前の記録を薄くする（同卓している今日の分だけ普通の色）。初期 1。v62〜 */
 export const FADE_MONTHS = [0, 1, 2, 3, 4, 5, 6];
 export const fadeMonths = () => (FADE_MONTHS.includes(state.settings?.fadeMonths) ? state.settings.fadeMonths : 1);
+
 /** この時刻より前（日時のない古い記録も）を薄くする（ミリ秒） */
 export function fadeBefore(now = new Date()) {
   const n = fadeMonths();
@@ -228,6 +382,9 @@ export function migrate(raw) {
   // v62：一覧のハンドの数（初期 8。0＝全部）・古い記録を薄くする期間（初期 1ヶ月）
   s.settings.handsMax = HANDS_MAXES.includes(Number(s.settings.handsMax)) ? Number(s.settings.handsMax) : 8;
   s.settings.fadeMonths = FADE_MONTHS.includes(Number(s.settings.fadeMonths)) ? Number(s.settings.fadeMonths) : 1;
+  // v1.64.3：計測卓の色。ない・知らない値は初期の色
+  { const c = s.settings.tkColor && typeof s.settings.tkColor === 'object' ? s.settings.tkColor : {};
+    s.settings.tkColor = Object.fromEntries(Object.keys(TK_COLORS).map((k) => [k, okTkColor(k, c[k]) ? c[k] : TK_COLOR_DEF[k]])); }
   s.players = (s.players || []).map((p) => ({
     affiliationIds: [], tagIds: [], traits: ['', '', ''], appearance: '', memo: '',
     seatedDay: null, rfi: [], coldcall: [], threebet: [], hh: [], ranges: {}, stats: {}, createdAt: null, updatedAt: null,
@@ -262,15 +419,25 @@ export function migrate(raw) {
   if (!s.rates?.length) { s.rates = d.rates; s.defaultRateId = d.defaultRateId; }
   if (!s.rates.some((r) => r.id === s.defaultRateId)) s.defaultRateId = s.rates[0].id;
   ensureReg(s); // v51：所属の REG（古いデータ・バックアップにもなければ足す）
+  ensurePriv(s); // v1.64.0：店舗のプライベート（同じく、なければ足す）
+  s.privDays = cleanPrivDays(s.privDays); // v1.64.0：プライベート卓の日付ごとの数字
   s.rakeSets = cleanRakeSets(s.rakeSets, s.affiliations); // v52：店舗・レート・レーキの組
   return s;
 }
 
+// 端末に保存したデータがあったか（v64〜。初めて使う端末ではバージョンアップのお知らせを出さない。whatsNew.js）
+export let hadSaved = false;
+
 export async function load() {
   try {
     const v = await readDB();
-    if (v) state = migrate(v);
+    if (v) { state = migrate(v); hadSaved = true; }
   } catch (e) { console.error('load failed', e); }
+  try {
+    const p = await readPrev();
+    if (p && prevExpired(p)) await writeDB(undefined, PREV_KEY);
+    else if (p) prevInfo = { at: p.at, kind: p.kind, players: p.state.players?.length || 0 };
+  } catch (e) { console.error('prev load failed', e); }
   pruneHistory();
   try { navigator.storage?.persist?.(); } catch { /* noop */ }
 }
@@ -279,6 +446,7 @@ export async function load() {
 export function replaceState(s, { persist = true } = {}) {
   state = migrate(s);
   persistEnabled = persist;
+  if (!persist) prevInfo = null; // デモでは「元に戻す」を出さない
   pruneHistory();
   commit();
 }

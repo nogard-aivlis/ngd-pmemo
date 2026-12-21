@@ -47,6 +47,7 @@ export function openPicker({ title, newLabel, getItems, selected, onCreate, onCh
             const name = input.value.trim();
             if (!name) return;
             const it = onCreate(name);
+            if (!it) return; // 作れない名前（所属のプライベートなど。v1.64.0〜）
             if (!selected.includes(it.id)) selected.push(it.id);
             adding = false;
             onChange();

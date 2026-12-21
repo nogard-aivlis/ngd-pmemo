@@ -5,7 +5,7 @@ import { openSheet } from '../ui.js';
 
 const collator = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' });
 
-/** excludeId のプレイヤーは出さない。今日の同卓者を上に並べる */
+/** excludeId のプレイヤーは出さない。今日の同卓者（計測卓に座った人）を上に並べる（★の印は v1.64.0 でなくした） */
 export function openPlayerPick({ title, hint = '', excludeId = null, onPick }) {
   const list = state.players
     .filter((p) => p.id !== excludeId)
@@ -19,7 +19,7 @@ export function openPlayerPick({ title, hint = '', excludeId = null, onPick }) {
         <div class="pick-list">
           ${list.length ? list.map((p) => `
             <button class="pick-row pp-row" data-id="${p.id}">
-              <span class="pick-name">${isSeated(p) ? '<b class="pp-star">★</b>' : ''}${esc(p.name)}</span>
+              <span class="pick-name">${esc(p.name)}</span>
               <span class="pp-aff">${p.affiliationIds.map((id) => esc(affName(id))).join('・')}</span>
             </button>`).join('') : '<div class="hint pick-empty">ほかのプレイヤーがいません</div>'}
         </div>

@@ -1,5 +1,5 @@
 // プレイヤー詳細表示
-import { state, isSeated, affName, SITUATIONS, POSITIONS, tbSide } from '../store.js';
+import { state, affName, SITUATIONS, POSITIONS, tbSide } from '../store.js';
 import { esc, fmtRatio, rfiRatio, tbRatio, rateLabel, rfiFaced, rfiVsLabel, splitByRate } from '../format.js';
 import { handHTML } from '../cards.js';
 import { hhLineHTML } from '../hh.js';
@@ -156,7 +156,6 @@ function hhRows(p) {
 const textBody = (t, empty) => (t && t.trim() ? `<div class="dt-text">${esc(t)}</div>` : none(empty));
 
 export function detailHTML(p) {
-  const seated = isSeated(p);
   const tags = state.tags.filter((t) => p.tagIds.includes(t.id));
   const traits = p.traits.filter((t) => t.trim());
   return `
@@ -166,7 +165,6 @@ export function detailHTML(p) {
         <h1 class="detail-name">${esc(p.name)}</h1>
         ${infoButtonHTML('only-narrow')}
         <button class="hh-btn" data-act="hh" aria-label="HH自動入力"><span>HH</span></button>
-        <button class="ic star ${seated ? 'on' : ''}" data-act="seat" aria-label="同卓">${icon.star}</button>
         <button class="ic" data-act="edit" aria-label="編集">${icon.pen}</button>
         <button class="ic" data-act="del" aria-label="削除">${icon.trash}</button>
       </header>
