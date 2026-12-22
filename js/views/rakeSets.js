@@ -1,6 +1,6 @@
 // 店舗・レート・レーキの組（v52〜）：一覧の行・組の追加と修正の画面・新しい店舗
 // 組は state.rakeSets（store.js の冒頭のコメント）。システム画面と計測卓のシートから使う
-import { state, commit, uid, normName, isRegAff, isRegName, cleanRake } from '../store.js';
+import { state, commit, uid, normName, isRegAff, isRegName, isPrivAff, cleanRake } from '../store.js';
 import { esc, rateLabel, compareRate, rakeLines } from '../format.js';
 import { openSheet, confirmDialog, promptDialog, toast } from '../ui.js';
 import { openRateForm } from './hhEditor.js';
@@ -10,6 +10,8 @@ const sameRate = (a, b) => a && b && +a.sb === +b.sb && +a.bb === +b.bb && +(a.a
 
 /** 店舗として選べる所属（REG 以外。所属の並び順） */
 export const shopList = () => state.affiliations.filter((a) => !isRegAff(a));
+/** 組（レート・レーキ）を作れる店舗（プライベートは額を聞かないのでレート・レーキは要らない。v1.65.2〜。ユーザー指定） */
+export const setShopList = () => shopList().filter((a) => !isPrivAff(a));
 
 /** その店舗の組（レートの小さい順。同じレートは登録順） */
 export const setsOf = (affId) => state.rakeSets.filter((e) => e.affId === affId).sort((a, b) => compareRate(a.rate, b.rate));
@@ -90,7 +92,7 @@ export function openRakeSetForm({ set = null, affId = null, onSaved, onDeleted, 
           <h2 class="sheet-title">${set ? '組の修正' : '組の追加'}</h2>
           <div class="rk-lbl">店舗</div>
           <div class="chips chips-pick rk-chips">
-            ${shopList().map((a) => `<button class="chip chip-toggle ${f.affId === a.id ? 'on' : ''}" data-act="shop" data-id="${a.id}">${esc(a.name)}</button>`).join('')}
+            ${setShopList().map((a) => `<button class="chip chip-toggle ${f.affId === a.id ? 'on' : ''}" data-act="shop" data-id="${a.id}">${esc(a.name)}</button>`).join('')}
             <button class="chip chip-toggle chip-add" data-act="shop-new">＋ 新しい店舗</button>
           </div>
           <div class="rk-lbl">レート</div>
@@ -134,7 +136,7 @@ export function openRakeSetForm({ set = null, affId = null, onSaved, onDeleted, 
         if (!b) return;
         switch (b.dataset.act) {
           case 'shop': f.affId = b.dataset.id; break;
-          case 'shop-new': { const a = await addShop({ cls }); if (!a) return; f.affId = a.id; break; }
+          case 'shop-new': { const a = await addShop({ cls }); if (!a) return; if (isPrivAff(a)) { toast('プライベートはレート・レーキの組を作れません'); return; } f.affId = a.id; break; }
           case 'rate': { const x = state.rates.find((y) => y.id === b.dataset.id); if (x) f.rate = { sb: x.sb, bb: x.bb, ante: x.ante }; break; }
           case 'rate-keep': return;
           case 'rate-new':
@@ -157,7 +159,7 @@ export function openRakeSetForm({ set = null, affId = null, onSaved, onDeleted, 
         draw();
       });
       const save = () => {
-        if (!f.affId || !state.affiliations.some((a) => a.id === f.affId && !isRegAff(a))) { toast('店舗を選んでください'); return false; }
+        if (!f.affId || !state.affiliations.some((a) => a.id === f.affId && !isRegAff(a) && !isPrivAff(a))) { toast('店舗を選んでください'); return false; }
         if (!f.rate) { toast('レートを選んでください'); return false; }
         if (f.kind === 'pct' && !(Number(f.pct) > 0)) { toast('レーキの % を入れてください'); return false; }
         if (f.kind === 'pct' && f.roundDir !== 'none' && !(Number(f.roundV) > 0)) { toast('端数の額を入れてください（なければ「なし」）'); return false; }

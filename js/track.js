@@ -904,7 +904,8 @@ export function splitDetail(p, rate = null) {
  */
 export function tableStatRows(t, now = new Date()) {
   const sh = tableShop(t), r = tableRate(t);
-  const head = [`${now.getMonth() + 1}/${now.getDate()} ${now.getHours()}:${String(now.getMinutes()).padStart(2, '0')}`, sh?.aff.name, r ? rateLabel(r) : null].filter(Boolean).join(' ');
+  // プライベート卓はレートを出さない（v1.65.2〜。卓でもレートを出さないため。AI 判断）
+  const head = [`${now.getMonth() + 1}/${now.getDate()} ${now.getHours()}:${String(now.getMinutes()).padStart(2, '0')}`, sh?.aff.name, r && !isPrivTable(t) ? rateLabel(r) : null].filter(Boolean).join(' ');
   const f = (x) => (x == null ? '-' : String(x));
   const rows = [];
   t.seats.forEach((s, i) => {

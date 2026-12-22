@@ -7,6 +7,11 @@ import { cardHTML } from '../cards.js';
 import { APP_VERSION } from '../version.js';
 import { playerItemHTML } from './list.js';
 import { historyHTML } from '../whatsNew.js';
+import { tapScreensHTML, bindTap, mountTap } from './infoTap.js';
+import { tableTapHTML } from './infoTapTable.js';
+import { hhTapHTML } from './infoTapHH.js';
+import { rangeTapHTML } from './infoTapRange.js';
+import { etcTapHTML } from './infoTapEtc.js';
 
 /** 右上に置くインフォメーションボタン（cls：追加のクラス、tab：最初に開くタブ） */
 export const infoButtonHTML = (cls = '', tab = 'list') =>
@@ -21,8 +26,8 @@ const dl = (rows) => `<dl class="info-dl">${rows.map(([k, v]) => `<div class="in
 const sec = (title, body) => `<section class="info-sec"><h2>${title}</h2>${body}</section>`;
 
 // 計測卓の画面と同じ見た目の小さな見本（v50〜。説明の横に実際のアイコン・ボタンを出す。押しても何も起きない）
-const tk = (html, cls = '') => `<span class="info-tk ${cls}" aria-hidden="true">${html}</span>`;
-const TK = {
+export const tk = (html, cls = '') => `<span class="info-tk ${cls}" aria-hidden="true">${html}</span>`;
+export const TK = {
   table: `<span class="info-ico info-ico-tk" aria-label="卓のアイコン">${icon.table}</span>`,
   dealer: () => tk(dealerSVG(), 'info-tk-dealer'),
   d: tk('<i class="tk-dbtn">D</i>'),
@@ -167,7 +172,8 @@ const TABS = [
   {
     id: 'list',
     label: '詳細', // v63 までは「一覧・詳細」（タブが増えて長くなるため。ユーザー指定）
-    html: () => [
+    // v1.65.3〜 上に押して調べる確認画面（infoTap.js）。今までの説明は下に「すべての説明」として閉じた形で残す（ユーザー指定）
+    html: () => tapScreensHTML() + '<details class="ix-all"><summary>すべての説明</summary>' + [
       sec('タブ', dl([
         ['全て', 'すべてのプレイヤー（名前順）'],
         ['所属', '所属ごとのプレイヤー（Club Ace など）。「REG」と「プライベート」は初めからある所属で、削除・名前の変更はできない（プライベートは計測卓の店舗だけに使い、プレイヤーの所属には付けない）'],
@@ -209,14 +215,14 @@ const TABS = [
         ['出る場所', 'プレイヤーの新規・編集と、詳細の外見の「＋ 追加」。外見が空のときは入力欄の下に並び、書いてあるときは「＋ 候補から選ぶ」から開く'],
         ['12/18 更新', '詳細の「外見」の見出しの右。外見を最後に書き換えた日（改行・空白だけの変更では変わらない。今年より前は 2025/12/18 の形）'],
       ])),
-    ].join(''),
+    ].join('') + '</details>',
   },
   {
     id: 'hh',
     label: 'HH',
-    html: () => [
+    html: () => hhTapHTML() + '<details class="ix-all"><summary>すべての説明</summary>' + [
       sec('1行表示の並び', `
-        <p class="info-ex">SRP LJo BTN /K♥7♦2♣ 9♠ J♥/ A♥Q♥ xb33c-xx-b75c R/mt</p>
+        <p class="info-ex">SRP LJo BTN /K♥7♦2♣ 9♠ J♥/ A♥Q♥ xb35c-xx-b75c R/mt</p>
         <p class="info-p">シチュエーション → プレイヤーのポジションと PF アクション → 相手のポジション → /ボード/ → ハンド → アクション → 備考</p>`),
       sec('シチュエーション・ポジション', dl([
         ['SRP / 3BP / 4BP+', 'シングルレイズポット／3bet ポット／4bet 以上のポット'],
@@ -230,7 +236,7 @@ const TABS = [
       ])),
       sec('アクション', dl([
         ['x', 'チェック'],
-        ['b', 'ベット。数字はポットに対する %（5% 単位で切り上げ）。b33＝ポットの 33%'],
+        ['b', 'ベット。数字はポットに対する %（5% 単位で切り上げ）。b35＝ポットの 35%'],
         ['c', 'コール'],
         ['r', 'レイズ。数字は（レイズ額 − 直前の額）÷（ポット ＋ そのストリートで出た額 ＋ 自分のコール額）の %'],
         ['f', 'フォールド'],
@@ -261,12 +267,12 @@ const TABS = [
         <li>HH の編集画面の「相手側の視点で、別のプレイヤーにコピー」で、[ ] と o / c を入れ替えてコピーできる（ハンド・備考は空になる）。同じポジションの相手が2人いれば「EP（1人目）」のように選ぶ</li>
         <li>計測卓の右上の「HH 入力」からも入力できる（参加者全員にまとめて保存。詳しくは「計測卓」タブ）</li>
       </ul>`),
-    ].join(''),
+    ].join('') + '</details>',
   },
   {
     id: 'range',
     label: 'レンジ表',
-    html: () => [
+    html: () => rangeTapHTML() + '<details class="ix-all"><summary>すべての説明</summary>' + [
       sec('場面', dl([
         ['RFI', 'オープン（リンプ込み）。ポジションごと'],
         ['vsRFI', 'オープンを受けたとき。自分の席ごと。cc・3cc・3bet・sqz をまとめた表'],
@@ -301,18 +307,19 @@ const TABS = [
       </ul>`),
       sec('画像で共有', '<p class="info-p">表を画像にして共有する。プレイヤー名と記録の記号は入らない。統合は表示中の見た目で作る</p>'),
       sec('計測卓の数字', '<p class="info-p">RFI・vsRFI の各ポジションのタブに、計測卓で数えたその席の VPIP / PFR / 3bet / Ft3 が出る（その席を数えていなければ出ない）。統合・vs3bet・iso には出ない</p>'),
-    ].join(''),
+    ].join('') + '</details>',
   },
   {
     id: 'table',
     label: '計測卓',
-    html: () => [
+    // v1.65.3〜 上に押して調べる確認画面（infoTapTable.js）。今までの説明は下に「すべての説明」として閉じた形で残す（ユーザー指定）
+    html: () => tableTapHTML() + '<details class="ix-all"><summary>すべての説明</summary>' + [
       sec('使い方', `<ul class="info-ul">
         <li>一覧の「Players」の右の卓のアイコン ${TK.table} で開く。広い画面では、右に卓、左はいつもの画面</li>
         <li>自分の席が一番下（座っていないときは5番が下）。1番と9番（10人なら10番）の間がディーラー ${TK.dealer()}</li>
         <li>空席をタップ：人を座らせる（今日この卓に座った人・自分・名前なし・新しく登録・プレイヤーから選ぶ）か、ボタンを置く（デッドボタン）。プレイヤーから選ぶときは「全て」「所属」「REG」「履歴」のタブで絞れる</li>
         <li>座っている席をタップ：アクションを切り替える</li>
-        <li>座っている席を長押し：所属・タグ・特徴・分割の例（プレイヤーだけ。特徴の右の小さな表は RFI の統合レンジ表で、押すと統合レンジ表の画面。名前を押すと詳細。名前の右のカード欄でハンドを記録。右上の画像のアイコンでこのメニューの情報（名前・日時・店舗・レート・所属・タグ・特徴・分割の例・数字）を画像にして共有・保存、格子でレンジ表の一覧、ペンでいつもの編集画面）、数字（割合の下に「18/64」のように数えた回数／機会の数）、ボタンの移動、一時離席・再着席、離席。名前なしの人は、新しく登録・登録済みのプレイヤーに付け替え</li>
+        <li>座っている席を長押し：所属・タグ・特徴・分割の例（プレイヤーだけ。特徴の右の小さな表は RFI の統合レンジ表で、押すと統合レンジ表の画面。名前を押すと詳細。名前の右のカード欄でハンドを記録。右上の画像のアイコンでこのメニューの情報（名前・日時・店舗・レート・所属・タグ・特徴・分割の例・数字）を画像にして共有・保存、格子でレンジ表の一覧（小さな統合レンジ表が出ているときは格子はなく、図を押してレンジ表へ）、ペンでいつもの編集画面）、数字（割合の下に「18/64」のように数えた回数／機会の数）、ボタンの移動、一時離席・再着席、離席。名前なしの人は、新しく登録・登録済みのプレイヤーに付け替え</li>
         <li>${TK.next}：今のハンドを数えて、ボタンを次の席へ動かす</li>
         <li>${TK.back}：「次へ」を5回まで取り消せる（かっこの中は取り消せる回数）</li>
         <li>${TK.size}：足す場所・消す席を選ぶ。席の番号は1番から振り直す。毎日9人卓から始まる</li>
@@ -351,6 +358,7 @@ const TABS = [
       sec('プライベート卓', dl([
         ['店舗', '店舗の「プライベート」は初めからあり、削除・名前の変更はできない。計測卓の店舗をプライベートにするとプライベート卓になる。プレイヤーの所属には付けない（選べない・座った人にも足さない・一覧のタブにも出ない）'],
         ['額', 'raise の額は聞かない（札・数字入力を出さない）。3bet（cold 4bet）があったときだけ、オープンした人の席に札が出て、その後の対応（fold / call / 4bet）を選べる（Ft3 に使う）'],
+        ['レート・レーキ', '額を聞かないので使わない。卓の中央にレートを出さず、店舗・レート・レーキの組も作れない'],
         ['記録', '「次へ」で RFI・cc などの記録は作らない。VPIP / PFR / 3bet / Ft3 は数えて、ほかの卓と同じくプレイヤーの数字に足す'],
         ['日付ごとの数字', 'システムの「プライベート卓」タブで、日付ごとに全員（自分・REG の人・名前なしも）の数字を見られる。新しい日付から10日分残る。「コピー」で Excel に貼れる形、「ファイルで保存」で CSV に書き出せる'],
       ])),
@@ -416,12 +424,12 @@ const TABS = [
         <li>長押しで「新しく登録する」か「登録済みのプレイヤーに付け替える」と、数字と HH がそのプレイヤーに移る</li>
         <li>人を座らせると、一覧の「履歴」タブにその日の記録が残る</li>
       </ul>`),
-    ].join(''),
+    ].join('') + '</details>',
   },
   {
     id: 'etc',
     label: 'そのほか',
-    html: () => [
+    html: () => etcTapHTML() + '<details class="ix-all"><summary>すべての説明</summary>' + [
       sec('システム', '<p class="info-p">タブで「基本」（自分・タグ・所属・レート・日付の切り替え時刻・バックアップ）、「一覧」（一覧の表示の大きさ・ハンドの表示・古い記録を薄くする）、「計測卓」（店舗・レート・レーキ・マーカーの大きさ・卓の色）、「プライベート卓」（日付ごとの数字の一覧と書き出し）に分かれている。右上はアプリのバージョン。バックアップの時期になると「基本」のタブにも赤い点が付く</p>'),
       sec('営業日', '<p class="info-p">日付の区切りは朝 5 時（システムで変更できる）。計測卓・履歴はこの区切りに従う（更新順タブだけは 0 時区切り）</p>'),
       sec('一覧の表示の大きさ', '<p class="info-p">システムの「一覧の表示の大きさ」（80〜140%）で、一覧の名前・VPIP の行・RFI などの欄（額・ハンド）を、比率はそのままで大きく・小さくできる。下の見本で大きさを確かめられる</p>'),
@@ -440,7 +448,7 @@ const TABS = [
         <li>完全に同じ記録は追加しない。同じ名前のプレイヤーは別人として追加し、警告を出す</li>
         <li>入力時に選んだレートが、次からの初期値になる</li>
       </ul>`),
-    ].join(''),
+    ].join('') + '</details>',
   },
   // バージョンアップの履歴（v64〜。新しい順、最新から5個を開く。それより前は見出しだけで＋で開く。ユーザー指定）
   { id: 'hist', label: '履歴', html: () => `<p class="info-p">バージョンアップの履歴（新しい順）。今のバージョンは ${APP_VERSION}</p>${historyHTML()}` },
@@ -463,9 +471,11 @@ export function openInfoSheet(tab = 'list') {
       const draw = () => {
         tabsEl.innerHTML = TABS.map((t) => `<button class="tab ${t.id === cur ? 'active' : ''}" data-act="info-tab" data-tab="${t.id}">${t.label}</button>`).join('');
         body.innerHTML = TABS.find((t) => t.id === cur).html();
+        mountTap(body); // 確認画面を描いた後の処理（計測卓の席を置く。v1.65.3〜）
         body.parentElement.scrollTop = 0;
       };
       draw();
+      bindTap(el, body.parentElement); // 「詳細」タブの確認画面を押したときの説明（v1.65.3〜）
       el.addEventListener('click', (e) => {
         const b = e.target.closest('[data-act]');
         if (!b) return;

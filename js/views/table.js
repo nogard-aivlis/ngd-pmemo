@@ -117,30 +117,40 @@ export function closeTable() { closeCurrent?.(); }
 /**
  * 一覧から1つ選ぶシート。rows：[{ v, label, sub?, cls? } | { sep: '見出し' }]。選んだら onPick(v)
  */
+/**
+ * 席のメニューなどのシートの中身（v1.65.3〜 インフォメーションの見本でも使うので切り出した）
+ * onTitle などは「あるかどうか」だけを見る
+ */
+export function pickSheetHTML({ title, sub = '', head = '', hint = '', rows, onTitle = null, onEdit = null, onRange = null, onCards = null, onImage = null }) {
+  // onTitle：名前を押すと詳細へ（v56〜。メニューは閉じない）
+  const name = (onTitle ? `<button class="tk-m-name" data-act="title" aria-label="${esc(title)} の詳細を見る">${esc(title)}${icon.chevron}</button>` : esc(title))
+    // 名前の右：ハンドを記録の欄（v56〜。ユーザー指定）
+    + (onCards ? `<button class="tk-m-cards" data-act="t-cards" aria-label="ハンドを記録">${cardHTML(null)}${cardHTML(null)}</button>` : '');
+  // 右上：画像で保存（v57〜）・レンジ表・編集（v56〜。プレイヤーだけ）
+  // 小さな統合レンジ表が出ているときは、それを押せばレンジ表へ行けるので格子のアイコンは出さない（v1.65.0〜。ユーザー指定）
+  const range = onRange && !head.includes('data-act="t-rg-all"');
+  const tools = onEdit || range || onImage ? `<div class="tk-m-tools">
+      ${onImage ? `<button class="tk-m-tool" data-act="t-image" aria-label="画像で保存">${icon.image}</button>` : ''}
+      ${range ? `<button class="tk-m-tool" data-act="t-range" aria-label="レンジ表">${icon.range}</button>` : ''}
+      ${onEdit ? `<button class="tk-m-tool" data-act="t-edit" aria-label="編集">${icon.pen}</button>` : ''}</div>` : '';
+  return `
+    <div class="sheet-grip"></div>
+    <div class="tk-m-headrow"><h2 class="sheet-title">${name}${sub ? `<small class="tk-m-sub">${esc(sub)}</small>` : ''}</h2>${tools}</div>
+    ${head}
+    ${hint ? `<small class="hint tk-m-hint">${esc(hint)}</small>` : ''}
+    <div class="pick-list tk-m-list">
+      ${rows.map((r) => (r.sep != null
+        ? `<div class="tk-m-sep">${esc(r.sep)}</div>`
+        : `<button class="pick-row tk-m-row ${r.cls || ''}" data-v="${esc(r.v)}"><span class="pick-name">${r.html ?? esc(r.label)}</span>${r.sub ? `<span class="pp-aff">${esc(r.sub)}</span>` : ''}</button>`)).join('')}
+    </div>
+    <button class="btn btn-block" data-act="close">やめる</button>`;
+}
+
 function pickSheet({ title, sub = '', head = '', hint = '', rows, onPick, onTitle = null, onEdit = null, onRange = null, onRangeAll = null, onCards = null, onImage = null }) {
   openSheet({
     cls: 'tk-side',
     render(el, close) {
-      // onTitle：名前を押すと詳細へ（v56〜。メニューは閉じない）
-      const name = (onTitle ? `<button class="tk-m-name" data-act="title" aria-label="${esc(title)} の詳細を見る">${esc(title)}${icon.chevron}</button>` : esc(title))
-        // 名前の右：ハンドを記録の欄（v56〜。ユーザー指定）
-        + (onCards ? `<button class="tk-m-cards" data-act="t-cards" aria-label="ハンドを記録">${cardHTML(null)}${cardHTML(null)}</button>` : '');
-      // 右上：画像で保存（v57〜）・レンジ表・編集（v56〜。プレイヤーだけ）
-      const tools = onEdit || onRange || onImage ? `<div class="tk-m-tools">
-          ${onImage ? `<button class="tk-m-tool" data-act="t-image" aria-label="画像で保存">${icon.image}</button>` : ''}
-          ${onRange ? `<button class="tk-m-tool" data-act="t-range" aria-label="レンジ表">${icon.range}</button>` : ''}
-          ${onEdit ? `<button class="tk-m-tool" data-act="t-edit" aria-label="編集">${icon.pen}</button>` : ''}</div>` : '';
-      el.innerHTML = `
-        <div class="sheet-grip"></div>
-        <div class="tk-m-headrow"><h2 class="sheet-title">${name}${sub ? `<small class="tk-m-sub">${esc(sub)}</small>` : ''}</h2>${tools}</div>
-        ${head}
-        ${hint ? `<small class="hint tk-m-hint">${esc(hint)}</small>` : ''}
-        <div class="pick-list tk-m-list">
-          ${rows.map((r) => (r.sep != null
-            ? `<div class="tk-m-sep">${esc(r.sep)}</div>`
-            : `<button class="pick-row tk-m-row ${r.cls || ''}" data-v="${esc(r.v)}"><span class="pick-name">${r.html ?? esc(r.label)}</span>${r.sub ? `<span class="pp-aff">${esc(r.sub)}</span>` : ''}</button>`)).join('')}
-        </div>
-        <button class="btn btn-block" data-act="close">やめる</button>`;
+      el.innerHTML = pickSheetHTML({ title, sub, head, hint, rows, onTitle, onEdit, onRange, onCards, onImage });
       el.addEventListener('click', (e) => {
         if (e.target.closest('[data-act="close"]')) { close(); return; }
         if (e.target.closest('[data-act="title"]')) { onTitle?.(); return; }
@@ -181,14 +191,15 @@ function shopSheet({ onChange, say }) {
             ${shopList().map((a) => `<button class="chip chip-toggle ${sh?.aff.id === a.id ? 'on' : ''}" data-act="shop" data-id="${a.id}">${esc(a.name)}</button>`).join('')}
             <button class="chip chip-toggle chip-add" data-act="shop-new">＋ 新しい店舗</button>
           </div>
-          ${sh ? `
+          ${sh && isPrivAff(sh.aff) ? `
+            <div class="dt-none rk-priv">プライベートは額を聞かないので、レート・レーキはありません</div>` : sh ? `
             <div class="rk-lbl">レート・レーキ（押すと卓に入る）</div>
             <div class="rk-list">${setsOf(sh.aff.id).map((e) => setRowHTML(e, { on: sh.set?.id === e.id, act: 'pick-set', mark: true })).join('') || '<div class="dt-none">まだ組がありません</div>'}</div>
             <button class="btn btn-block rk-add" data-act="set-add">＋ ${esc(sh.aff.name)} の組を追加</button>` : `
             <div class="rk-lbl">レート（店舗を選ばずにレートだけ決める）</div>
             <div class="rk-list">${[...state.rates].sort(compareRate).map((r) => `<div class="rk-row ${same(r) ? 'on' : ''}"><button class="rk-main" data-act="pick-rate" data-id="${r.id}"><span class="rk-mark">${same(r) ? '●' : ''}</span><b class="rk-rate">${esc(rateLabel(r, true))}</b></button></div>`).join('')}</div>
             <button class="btn btn-block rk-add" data-act="rate-new">＋ レートを追加</button>`}
-          <small class="hint rk-hint">レートは記録と HH 入力に使います。ほかの入力の「次からのレート」も同じになります</small>
+          ${sh && isPrivAff(sh.aff) ? '' : '<small class="hint rk-hint">レートは記録と HH 入力に使います。ほかの入力の「次からのレート」も同じになります</small>'}
           <div class="rk-btns">
             ${sh ? '<button class="btn" data-act="shop-off">店舗を外す</button>' : ''}
             <button class="btn" data-act="close">閉じる</button>
@@ -200,7 +211,8 @@ function shopSheet({ onChange, say }) {
         const n = setTableShop(t, id);
         onChange();
         added(n, tableShop(t));
-        draw();
+        // プライベートはレート・レーキを選ばないので、選んだらすぐ閉じる（v1.65.2〜。AI 判断）
+        if (isPrivTable(t)) close(); else draw();
       };
       el.addEventListener('click', async (e) => {
         const b = e.target.closest('[data-act]');
@@ -258,7 +270,7 @@ function shopSheet({ onChange, say }) {
 const shopPreset = (t) => { const sh = tableShop(t); return sh && !isPrivAff(sh.aff) ? sh.aff.id : null; };
 
 /** 卓の中央の店舗・レーキ（v52〜）。店舗が未設定なら「店舗 ?」、レーキが未設定なら「レーキ ?」（黄色の点線） */
-function shopHTML(t) {
+export function shopHTML(t) {
   const sh = tableShop(t);
   if (!sh) return '<button class="tk-shop is-unset" data-act="shop" aria-label="店舗・レーキを決める"><span class="tk-q">店舗 ?</span></button>';
   const lines = sh.set ? rakeLines(sh.set.rake) : [];
@@ -268,7 +280,7 @@ function shopHTML(t) {
 }
 
 /** 長押しの詳細：VPIP・PFR・3bet・Ft3・ハンド数。割合の下に分子/分母（v54〜。ユーザー指定） */
-const statsHead = (stats) => {
+export const statsHead = (stats) => {
   const r = statRates(stats);
   const f = (x) => (x == null ? '-' : x);
   const box = (v, label, a, b) => `<div><b>${f(v)}</b><em class="tk-st-frac">${b ? `${a}/${b}` : '-'}</em><small>${label}</small></div>`;
@@ -277,7 +289,7 @@ const statsHead = (stats) => {
     ${box(r.tb, '3bet', r.t, r.to)}${box(r.ft3, 'Ft3', r.ff, r.fo)}<div><b>${r.hands}</b><em class="tk-st-frac">&nbsp;</em><small>ハンド</small></div></div>`;
 };
 /** 長押しの詳細：所属・タグ・特徴（v55〜。ユーザー指定・B 案。プレイヤーだけ）。右に RFI の統合レンジ表の小さな図（v60〜） */
-const profileHead = (s) => {
+export const profileHead = (s) => {
   if (s?.kind !== 'player') return '';
   const p = findPlayer(s.id);
   if (!p) return '';
@@ -294,7 +306,7 @@ const profileInfo = (p) => {
   return `${chips ? `<div class="chips tk-m-chips">${chips}</div>` : ''}${traits.length ? `<ul class="traits tk-m-traits">${traits.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}`;
 };
 /** 分割の例（v57〜。ユーザー指定・A 案）：R は RFI 全部（ポジションで分けない）、3bet は IP・OOP・bvb ごとに、サイズとハンド（簡易表示と同じ短い形）。今の卓のレートの記録だけ */
-const splitHead = (t, s) => {
+export const splitHead = (t, s) => {
   if (s?.kind !== 'player') return '';
   const d = splitDetail(findPlayer(s.id), tableRate(t));
   if (!d.length) return '';
@@ -318,7 +330,7 @@ async function shareSeatImage(t, s) {
     blob = await seatImageBlob({
       name: p.name,
       when: `${now.getMonth() + 1}/${now.getDate()} ${now.getHours()}:${pad(now.getMinutes())}`,
-      where: [sh?.aff.name, r ? rateLabel(r) : null].filter(Boolean).join(' '),
+      where: [sh?.aff.name, r && !isPrivTable(t) ? rateLabel(r) : null].filter(Boolean).join(' '), // プライベートはレートなし（v1.65.2〜。AI 判断）
       chips: [
         ...p.affiliationIds.map((id) => ({ text: affName(id), aff: true })),
         ...state.tags.filter((tg) => p.tagIds.includes(tg.id)).map((tg) => ({ text: tg.name, aff: false })),
@@ -493,6 +505,133 @@ function pickPlayerSheet(t, { title, sub = '', hint = '', cands, onPick }) {
 /** 今の時刻「21:35」（v55〜。卓の左上） */
 const clockText = () => { const d = new Date(); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
+/**
+ * 席・ディーラー・ボタン・コイン・中央・札・分割マーカーを卓のまわりに置く。自分の席（いなければ5番）を一番下に
+ * （v1.65.3〜 インフォメーションの見本でも使うので切り出した）。戻り値：{ at:席→位置, cx, cy, w, h, ry, bottom:一番下の席 }
+ */
+export function placeStage(stage, t) {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  const cx = w / 2, cy = h / 2;
+  const rx = Math.max(60, w / 2 - SEAT_W / 2 - 6), ry = Math.max(80, h / 2 - SEAT_H / 2 - 8);
+  const felt = stage.querySelector('.tk-felt');
+  Object.assign(felt.style, { left: `${cx - rx}px`, top: `${cy - ry}px`, width: `${rx * 2}px`, height: `${ry * 2}px` });
+  // 輪の並び：1番〜最後の席、その後ろ（最後の席と1番の間）にディーラー
+  const ring = [...t.seats.keys(), 'D'];
+  const me = t.seats.findIndex((s) => s?.kind === 'me');
+  const start = ring.indexOf(me >= 0 ? me : 4);
+  const M = ring.length;
+  // 楕円の周りに同じ間隔で並べる（同じ角度だと縦長の楕円で左右の間が空くので、周の長さで等分）。下から時計回り
+  const STEPS = 720, pts = [], len = [0];
+  for (let j = 0; j <= STEPS; j++) {
+    const th = (Math.PI / 2) + (j / STEPS) * Math.PI * 2;
+    pts.push({ x: cx + rx * Math.cos(th), y: cy + ry * Math.sin(th) });
+    if (j) len.push(len[j - 1] + Math.hypot(pts[j].x - pts[j - 1].x, pts[j].y - pts[j - 1].y));
+  }
+  const total = len[STEPS];
+  const at = {};
+  let j = 0;
+  ring.forEach((_, k) => {
+    const it = ring[(start + k) % M];
+    const target = (total * k) / M;
+    while (j < STEPS && len[j + 1] < target) j++;
+    at[it] = pts[j];
+  });
+  const put = (node, p) => { node.style.left = `${p.x}px`; node.style.top = `${p.y}px`; };
+  put(stage.querySelector('.tk-dealer-wrap'), at.D);
+  stage.querySelectorAll('.tk-seat').forEach((n) => put(n, at[Number(n.dataset.seat)]));
+  // 席の外側（卓の中央より）：席の箱の外に出るぶんだけ中央へ寄せる
+  const inward = (i, extra) => {
+    const p = at[i];
+    const dx = cx - p.x, dy = cy - p.y, d = Math.hypot(dx, dy) || 1;
+    const ux = dx / d, uy = dy / d;
+    const off = Math.abs(ux) * (SEAT_W / 2) + Math.abs(uy) * (SEAT_H / 2) + 14 + extra;
+    return { x: p.x + ux * off, y: p.y + uy * off };
+  };
+  const btn = stage.querySelector('.tk-dbtn');
+  if (btn) put(btn, inward(t.button, 0));
+  stage.querySelectorAll('.tk-coins').forEach((n) => {
+    const i = Number(n.dataset.for);
+    put(n, inward(i, i === t.button ? 24 : 0)); // ヘッズアップでボタンと SB が同じ席なら少しずらす
+  });
+  put(stage.querySelector('.tk-center'), { x: cx, y: cy });
+  // 札：横の席は下、上の席は上（下にコインがあるため）、下の席は卓の中央寄りの横に出す
+  const clampX = (x, pw) => Math.min(Math.max(2, x), w - pw - 2);
+  stage.querySelectorAll('.tk-pill').forEach((n) => {
+    const p = at[Number(n.dataset.pill)];
+    if (!p) return;
+    const pw = n.offsetWidth, ph = n.offsetHeight, dy = (p.y - cy) / ry;
+    let x, y;
+    if (dy > 0.55) { y = p.y - ph / 2; x = p.x <= cx ? p.x + SEAT_W / 2 + 4 : p.x - SEAT_W / 2 - 4 - pw; }
+    else if (dy < -0.55) {
+      // 分割マーカーがある席は、その上に出す（v55〜）
+      const mk = stage.querySelector(`.tk-seat[data-seat="${n.dataset.pill}"] .tk-mk`);
+      y = p.y - SEAT_H / 2 - 3 - ph - (mk ? mk.offsetHeight + 2 : 0); x = p.x - pw / 2;
+      // 一番上の席で上にはみ出す（上の帯に隠れる）ときは席の横。右上の HH 入力のボタンを避けて、なるべく左に出す（v54〜）
+      if (y < 2) { y = Math.max(2, p.y - ph / 2); x = p.x >= cx - SEAT_W / 2 ? p.x - SEAT_W / 2 - 4 - pw : p.x + SEAT_W / 2 + 4; }
+    }
+    else { y = p.y + SEAT_H / 2 + 3; x = p.x - pw / 2; }
+    n.style.left = `${clampX(x, pw)}px`; n.style.top = `${y}px`;
+  });
+  // 分割マーカー：席の上辺の上。D・コイン・札・ディーラー・ほかの席・右上のボタンに重ならない位置を選ぶ（v55〜。AI 判断）
+  // 候補：上の中央 → 外側寄せ → 内側寄せ → 外側にはみ出す。上がはみ出す・全部重なるときは上辺に半分重ねて同じ順
+  const sr = stage.getBoundingClientRect();
+  const rectOf = (node) => { const r = node.getBoundingClientRect(); return { l: r.left - sr.left, t: r.top - sr.top, r: r.right - sr.left, b: r.bottom - sr.top }; };
+  const marks = [...stage.querySelectorAll('.tk-mk')];
+  if (marks.length) {
+    const obst = [...stage.querySelectorAll('.tk-dbtn, .tk-coins, .tk-pill, .tk-dealer-wrap, .tk-hh, .tk-cam, .tk-data, .tk-hands, .tk-tmp-tag')].map(rectOf);
+    const seatRects = [...stage.querySelectorAll('.tk-seat')].map((node) => ({ i: Number(node.dataset.seat), ...rectOf(node) }));
+    marks.forEach((mk) => {
+      const i = Number(mk.closest('.tk-seat').dataset.seat);
+      const p = at[i];
+      if (!p) return;
+      const mw = mk.offsetWidth, mh = mk.offsetHeight;
+      const L0 = p.x - SEAT_W / 2, R0 = p.x + SEAT_W / 2, T0 = p.y - SEAT_H / 2;
+      const outerLeft = p.x <= cx;
+      const xs = [p.x - mw / 2, outerLeft ? L0 + 2 : R0 - 2 - mw, outerLeft ? R0 - 2 - mw : L0 + 2, outerLeft ? L0 - mw / 2 : R0 - mw / 2];
+      const others = [...obst, ...seatRects.filter((r) => r.i !== i)];
+      const free = (x, y) => {
+        if (x < 0 || y < 0 || x + mw > w) return false;
+        const b = { l: x - 1, t: y - 1, r: x + mw + 1, b: y + mh + 1 };
+        return !others.some((o) => !(o.r < b.l || o.l > b.r || o.b < b.t || o.t > b.b));
+      };
+      let pos = null;
+      for (const y of [T0 - mh - 2, T0 - mh / 2]) { const x = xs.find((xx) => free(xx, y)); if (x != null) { pos = { x, y }; break; } }
+      if (!pos) pos = { x: xs[0], y: T0 - mh / 2 };
+      mk.style.left = `${pos.x - L0 - 2}px`; mk.style.top = `${pos.y - T0 - 2}px`; // 席の枠（2px）の内側が基準
+    });
+  }
+  return { at, cx, cy, w, h, ry, bottom: ring[start] };
+}
+
+/**
+ * 卓（#tk-stage）の中身：フェルト・中央・時刻・右上のボタン・ディーラー・席・D・コイン・札（v1.65.3〜 インフォメーションの見本でも使うので切り出した）
+ * padSeat：数字入力を開いている席（札の色）、pad：数字入力の HTML。置き場所は placeStage で決める
+ */
+export function stageHTML(t, { padSeat = null, pad = '' } = {}) {
+  const L = layout(t);
+  const rate = tableRate(t);
+  const needs = pillNeeds(t, L);
+  return `
+            <div class="tk-felt"></div>
+            <div class="tk-center">
+              ${shopHTML(t)}
+              ${isPrivTable(t) ? '' /* プライベートはレートを出さない（v1.65.2〜。額を聞かないため。ユーザー指定） */ : `<button class="tk-rate" data-act="rate" aria-label="レートを切り替える">${rate ? esc(rateLabel(rate)) : 'レート'} ▾</button>`}
+              <button class="tk-board" data-act="board" aria-label="ボードを入力">${[0, 1, 2, 3, 4].map((k) => cardHTML(t.board[k])).join('')}</button>
+            </div>
+            <div class="tk-hands"><b class="tk-clock">${clockText()}</b>今日 ${t.hands}ハンド</div>
+            <button class="tk-hh ${hhHeld() ? 'is-held' : ''}" data-act="hh" aria-label="${hhHeld() ? '保留中の HH 入力を続ける' : 'HHを入力'}"><span class="hh-btn"><span>HH</span></span>${hhHeld() ? '続き' : '入力'}</button>
+            <button class="tk-cam" data-act="cam" aria-label="スクショから名前を読み取る">${icon.camera}</button>
+            <button class="tk-data" data-act="stats" aria-label="卓の数字の一覧">${icon.stats}</button>
+            ${t.button == null ? '<div class="tk-hint">席を長押しして「ここをボタンにする」でボタンの位置を決めてください</div>' : ''}
+            <div class="tk-dealer-wrap" data-slot="D">${dealerSVG()}</div>
+            ${t.seats.map((_, i) => seatHTML(t, i, L)).join('')}
+            ${t.button != null ? '<i class="tk-dbtn" aria-label="ボタン">D</i>' : ''}
+            ${L.ok ? Object.entries(COINS).map(([pos, n]) => { const i = L.labels.indexOf(pos); return i >= 0 ? `<span class="tk-coins" data-for="${i}">${'<i></i>'.repeat(n)}</span>` : ''; }).join('') : ''}
+            ${needs.map((n) => pillHTML(t, n, rate, n.seat === padSeat)).join('')}
+            ${pad}`;
+}
+
+
 export function openTable({ onToggle, scan: scanBlob = null, openDetail = null } = {}) {
   if (closeCurrent) { if (scanBlob) scanCurrent?.(scanBlob); return; }
   let padLayer = null; // 小さな数字入力の「戻る」用のレイヤー（卓を閉じるときに外す）
@@ -560,23 +699,7 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
             ${infoButtonHTML('only-narrow', 'table')}
           </header>
           <div class="tk-stage" id="tk-stage">
-            <div class="tk-felt"></div>
-            <div class="tk-center">
-              ${shopHTML(t)}
-              <button class="tk-rate" data-act="rate" aria-label="レートを切り替える">${rate ? esc(rateLabel(rate)) : 'レート'} ▾</button>
-              <button class="tk-board" data-act="board" aria-label="ボードを入力">${[0, 1, 2, 3, 4].map((k) => cardHTML(t.board[k])).join('')}</button>
-            </div>
-            <div class="tk-hands"><b class="tk-clock">${clockText()}</b>今日 ${t.hands}ハンド</div>
-            <button class="tk-hh ${hhHeld() ? 'is-held' : ''}" data-act="hh" aria-label="${hhHeld() ? '保留中の HH 入力を続ける' : 'HHを入力'}"><span class="hh-btn"><span>HH</span></span>${hhHeld() ? '続き' : '入力'}</button>
-            <button class="tk-cam" data-act="cam" aria-label="スクショから名前を読み取る">${icon.camera}</button>
-            <button class="tk-data" data-act="stats" aria-label="卓の数字の一覧">${icon.stats}</button>
-            ${t.button == null ? '<div class="tk-hint">席を長押しして「ここをボタンにする」でボタンの位置を決めてください</div>' : ''}
-            <div class="tk-dealer-wrap" data-slot="D">${dealerSVG()}</div>
-            ${t.seats.map((_, i) => seatHTML(t, i, L)).join('')}
-            ${t.button != null ? '<i class="tk-dbtn" aria-label="ボタン">D</i>' : ''}
-            ${L.ok ? Object.entries(COINS).map(([pos, n]) => { const i = L.labels.indexOf(pos); return i >= 0 ? `<span class="tk-coins" data-for="${i}">${'<i></i>'.repeat(n)}</span>` : ''; }).join('') : ''}
-            ${needs.map((n) => pillHTML(t, n, rate, n.seat === padSeat)).join('')}
-            ${padNeed ? padHTML(t, L, padNeed, rate) : ''}
+            ${stageHTML(t, { padSeat, pad: padNeed ? padHTML(t, L, padNeed, rate) : '' })}
           </div>
           <div class="tk-bottom">
             ${tmpCount(t) ? `<div class="tk-tmpbar"><span>仮の席 <b>${tmpCount(t)}</b></span><button class="btn btn-sm" data-act="tmp-all">候補1人を全部確定</button><button class="btn btn-sm btn-primary" data-act="tmp-one">1つずつ確定</button></div>` : ''}
@@ -601,97 +724,8 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
       const place = (t) => {
         const stage = el.querySelector('#tk-stage');
         if (!stage) return;
-        const w = stage.clientWidth, h = stage.clientHeight;
-        const cx = w / 2, cy = h / 2;
-        const rx = Math.max(60, w / 2 - SEAT_W / 2 - 6), ry = Math.max(80, h / 2 - SEAT_H / 2 - 8);
-        const felt = stage.querySelector('.tk-felt');
-        Object.assign(felt.style, { left: `${cx - rx}px`, top: `${cy - ry}px`, width: `${rx * 2}px`, height: `${ry * 2}px` });
-        // 輪の並び：1番〜最後の席、その後ろ（最後の席と1番の間）にディーラー
-        const ring = [...t.seats.keys(), 'D'];
-        const me = t.seats.findIndex((s) => s?.kind === 'me');
-        const start = ring.indexOf(me >= 0 ? me : 4);
-        const M = ring.length;
-        // 楕円の周りに同じ間隔で並べる（同じ角度だと縦長の楕円で左右の間が空くので、周の長さで等分）。下から時計回り
-        const STEPS = 720, pts = [], len = [0];
-        for (let j = 0; j <= STEPS; j++) {
-          const th = (Math.PI / 2) + (j / STEPS) * Math.PI * 2;
-          pts.push({ x: cx + rx * Math.cos(th), y: cy + ry * Math.sin(th) });
-          if (j) len.push(len[j - 1] + Math.hypot(pts[j].x - pts[j - 1].x, pts[j].y - pts[j - 1].y));
-        }
-        const total = len[STEPS];
-        const at = {};
-        let j = 0;
-        ring.forEach((_, k) => {
-          const it = ring[(start + k) % M];
-          const target = (total * k) / M;
-          while (j < STEPS && len[j + 1] < target) j++;
-          at[it] = pts[j];
-        });
-        const put = (node, p) => { node.style.left = `${p.x}px`; node.style.top = `${p.y}px`; };
-        put(stage.querySelector('.tk-dealer-wrap'), at.D);
-        bottomSeat = ring[start];
-        stage.querySelectorAll('.tk-seat').forEach((n) => put(n, at[Number(n.dataset.seat)]));
-        // 席の外側（卓の中央より）：席の箱の外に出るぶんだけ中央へ寄せる
-        const inward = (i, extra) => {
-          const p = at[i];
-          const dx = cx - p.x, dy = cy - p.y, d = Math.hypot(dx, dy) || 1;
-          const ux = dx / d, uy = dy / d;
-          const off = Math.abs(ux) * (SEAT_W / 2) + Math.abs(uy) * (SEAT_H / 2) + 14 + extra;
-          return { x: p.x + ux * off, y: p.y + uy * off };
-        };
-        const btn = stage.querySelector('.tk-dbtn');
-        if (btn) put(btn, inward(t.button, 0));
-        stage.querySelectorAll('.tk-coins').forEach((n) => {
-          const i = Number(n.dataset.for);
-          put(n, inward(i, i === t.button ? 24 : 0)); // ヘッズアップでボタンと SB が同じ席なら少しずらす
-        });
-        put(stage.querySelector('.tk-center'), { x: cx, y: cy });
-        // 札：横の席は下、上の席は上（下にコインがあるため）、下の席は卓の中央寄りの横に出す
-        const clampX = (x, pw) => Math.min(Math.max(2, x), w - pw - 2);
-        stage.querySelectorAll('.tk-pill').forEach((n) => {
-          const p = at[Number(n.dataset.pill)];
-          if (!p) return;
-          const pw = n.offsetWidth, ph = n.offsetHeight, dy = (p.y - cy) / ry;
-          let x, y;
-          if (dy > 0.55) { y = p.y - ph / 2; x = p.x <= cx ? p.x + SEAT_W / 2 + 4 : p.x - SEAT_W / 2 - 4 - pw; }
-          else if (dy < -0.55) {
-            // 分割マーカーがある席は、その上に出す（v55〜）
-            const mk = stage.querySelector(`.tk-seat[data-seat="${n.dataset.pill}"] .tk-mk`);
-            y = p.y - SEAT_H / 2 - 3 - ph - (mk ? mk.offsetHeight + 2 : 0); x = p.x - pw / 2;
-            // 一番上の席で上にはみ出す（上の帯に隠れる）ときは席の横。右上の HH 入力のボタンを避けて、なるべく左に出す（v54〜）
-            if (y < 2) { y = Math.max(2, p.y - ph / 2); x = p.x >= cx - SEAT_W / 2 ? p.x - SEAT_W / 2 - 4 - pw : p.x + SEAT_W / 2 + 4; }
-          }
-          else { y = p.y + SEAT_H / 2 + 3; x = p.x - pw / 2; }
-          n.style.left = `${clampX(x, pw)}px`; n.style.top = `${y}px`;
-        });
-        // 分割マーカー：席の上辺の上。D・コイン・札・ディーラー・ほかの席・右上のボタンに重ならない位置を選ぶ（v55〜。AI 判断）
-        // 候補：上の中央 → 外側寄せ → 内側寄せ → 外側にはみ出す。上がはみ出す・全部重なるときは上辺に半分重ねて同じ順
-        const sr = stage.getBoundingClientRect();
-        const rectOf = (node) => { const r = node.getBoundingClientRect(); return { l: r.left - sr.left, t: r.top - sr.top, r: r.right - sr.left, b: r.bottom - sr.top }; };
-        const marks = [...stage.querySelectorAll('.tk-mk')];
-        if (marks.length) {
-          const obst = [...stage.querySelectorAll('.tk-dbtn, .tk-coins, .tk-pill, .tk-dealer-wrap, .tk-hh, .tk-cam, .tk-data, .tk-hands, .tk-tmp-tag')].map(rectOf);
-          const seatRects = [...stage.querySelectorAll('.tk-seat')].map((node) => ({ i: Number(node.dataset.seat), ...rectOf(node) }));
-          marks.forEach((mk) => {
-            const i = Number(mk.closest('.tk-seat').dataset.seat);
-            const p = at[i];
-            if (!p) return;
-            const mw = mk.offsetWidth, mh = mk.offsetHeight;
-            const L0 = p.x - SEAT_W / 2, R0 = p.x + SEAT_W / 2, T0 = p.y - SEAT_H / 2;
-            const outerLeft = p.x <= cx;
-            const xs = [p.x - mw / 2, outerLeft ? L0 + 2 : R0 - 2 - mw, outerLeft ? R0 - 2 - mw : L0 + 2, outerLeft ? L0 - mw / 2 : R0 - mw / 2];
-            const others = [...obst, ...seatRects.filter((r) => r.i !== i)];
-            const free = (x, y) => {
-              if (x < 0 || y < 0 || x + mw > w) return false;
-              const b = { l: x - 1, t: y - 1, r: x + mw + 1, b: y + mh + 1 };
-              return !others.some((o) => !(o.r < b.l || o.l > b.r || o.b < b.t || o.t > b.b));
-            };
-            let pos = null;
-            for (const y of [T0 - mh - 2, T0 - mh / 2]) { const x = xs.find((xx) => free(xx, y)); if (x != null) { pos = { x, y }; break; } }
-            if (!pos) pos = { x: xs[0], y: T0 - mh / 2 };
-            mk.style.left = `${pos.x - L0 - 2}px`; mk.style.top = `${pos.y - T0 - 2}px`; // 席の枠（2px）の内側が基準
-          });
-        }
+        const { at, cx, cy, w, h, ry, bottom } = placeStage(stage, t);
+        bottomSeat = bottom;
         // 小さな数字入力：押した席と反対側（ずらしたらその位置）
         const pad = stage.querySelector('.tk-pad');
         if (pad) {

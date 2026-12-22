@@ -561,9 +561,9 @@ export function cleanRake(r) {
   }
   return null;
 }
-/** 組の一覧を整える（店舗の所属がない・REG・レートが壊れているものは除く） */
+/** 組の一覧を整える（店舗の所属がない・REG・プライベート・レートが壊れているものは除く。プライベートは v1.65.2〜。額を聞かないのでレート・レーキは要らない。ユーザー指定） */
 function cleanRakeSets(list, affs) {
-  const ok = new Set((affs || []).filter((a) => a && !isRegAff(a)).map((a) => a.id));
+  const ok = new Set((affs || []).filter((a) => a && !isRegAff(a) && !isPrivAff(a)).map((a) => a.id));
   const out = [];
   for (const e of Array.isArray(list) ? list : []) {
     if (!e || typeof e !== 'object' || !ok.has(e.affId)) continue;

@@ -29,8 +29,9 @@ export function cellBackground(v, dim = 0) {
   return `linear-gradient(90deg, ${acts.map((k, j) => `${col(k)} ${j * w}% ${(j + 1) * w}%`).join(', ')})`;
 }
 
-export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null }) {
-  const p = findPlayer(playerId);
+export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null, player = null, htmlOnly = false }) {
+  // htmlOnly：画面を開かずに、最初に描く HTML だけを返す（インフォメーションの見本用。v1.65.3〜。player に見本のプレイヤーを渡す）
+  const p = player || findPlayer(playerId);
   if (!p || !sceneOf(scene)) return;
   let sc = sceneOf(scene);
   let ps = pos === ALL_POS || sc.pos.some((x) => x.id === pos) ? pos : sc.pos[0].id;
@@ -155,7 +156,7 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
     grid.style.marginTop = `${-(h - r)}px`;
   }
 
-  openSheet({
+  const sheet = {
     kind: 'page',
     onClose: () => { window.removeEventListener('resize', fitTilt); onClose?.(); },
     render(el, close) {
@@ -212,9 +213,9 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
             </div>
           </div>`;
         bindGrid();
-        fitTilt();
+        if (!htmlOnly) fitTilt();
       };
-      window.addEventListener('resize', fitTilt);
+      if (!htmlOnly) window.addEventListener('resize', fitTilt);
 
       let slBase = null; // スライダーを動かし始めたときの状態
       const key = () => rangeKey(sc.id, ps);
@@ -413,5 +414,7 @@ export function openRange({ playerId, scene = 'rfi', pos = null, onClose = null 
 
       draw();
     },
-  });
+  };
+  if (htmlOnly) { const div = document.createElement('div'); sheet.render(div, () => {}); return div.innerHTML; }
+  openSheet(sheet);
 }

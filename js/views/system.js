@@ -14,7 +14,7 @@ import { backupDue, syncBackupNotice, setBackupNotify, notifySupported, BACKUP_D
 import { infoButtonHTML } from './info.js';
 import { appNamesHTML, addAppName, removeAppName } from './appNames.js';
 import { statRates, statLineText, statsTableHTML, myName, privDayRows, privDayLabel, privExportText } from '../track.js';
-import { shopList, setsOf, setRowHTML, openRakeSetForm } from './rakeSets.js';
+import { setShopList, setsOf, setRowHTML, openRakeSetForm } from './rakeSets.js';
 
 const up = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>';
 const down = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
@@ -53,11 +53,11 @@ function page(title, renderBody, onClick, onMount, { tabs = null, head = '' } = 
 // v1.64.0〜「プライベート卓」（ユーザー指定）
 const SYS_TABS = [{ id: 'base', label: '基本' }, { id: 'list', label: '一覧' }, { id: 'table', label: '計測卓' }, { id: 'priv', label: 'プライベート卓' }];
 let sysTab = 'base';
-const sysTabsHTML = () => SYS_TABS.map((t) => `<button class="tab ${t.id === sysTab ? 'active' : ''}" data-act="sys-tab" data-tab="${t.id}">${t.label}${t.id === 'base' && backupDue() ? '<i class="alert-dot"></i>' : ''}</button>`).join('');
+export const sysTabsHTML = (cur = sysTab) => SYS_TABS.map((t) => `<button class="tab ${t.id === cur ? 'active' : ''}" data-act="sys-tab" data-tab="${t.id}">${t.label}${t.id === 'base' && backupDue() ? '<i class="alert-dot"></i>' : ''}</button>`).join('');
 
-export function openSystem() {
-  sysTab = 'base';
-  page('システム', () => ({
+/** システムのタブの中身（v1.65.3〜 インフォメーションの見本でも使う。privDay＝プライベート卓の見本で出す日付） */
+export function sysBodyHTML(tab, { privDay = null } = {}) {
+  return ({
     base: () => `${betaGroupHTML()}
     <div class="sys-group">
       <button class="sys-row" data-act="me"><span>自分<small>${statRates(state.me.stats).hands ? `VPIP ${statLineText(statRates(state.me.stats))}` : '計測卓の自分の数字'}</small></span><em>${esc(myName())}</em>${icon.chevron}</button>
@@ -123,15 +123,17 @@ export function openSystem() {
           <button data-act="mk" data-v="1" aria-label="大きく" ${markSize() >= MARK_SIZES[MARK_SIZES.length - 1] ? 'disabled' : ''}>＋</button>
         </div>
       </div>
-      ${markSampleHTML()}
-    </div>
-    <div class="sys-group">
       ${tkColorRowsHTML()}
-      ${tkColorSampleHTML()}
+      ${tkSampleHTML()}
     </div>
 `,
-    priv: privTabHTML,
-  })[sysTab](),
+    priv: () => privTabHTML(privDay),
+  })[tab]();
+}
+
+export function openSystem() {
+  sysTab = 'base';
+  page('システム', () => sysBodyHTML(sysTab),
   async (b, draw) => {
     switch (b.dataset.act) {
       case 'tags': openNameList('tags', draw); break;
@@ -202,40 +204,35 @@ export function openSystem() {
         b.closest('.sys-tabs')?.nextElementSibling?.scrollTo?.(0, 0); // タブを変えたら一番上から
         break;
     }
-  }, null, { tabs: sysTabsHTML, head: `<span class="sys-head-ver" aria-label="バージョン">${APP_VERSION}${IS_BETA ? ' β' : ''}</span>` });
+  }, null, { tabs: () => sysTabsHTML(), head: `<span class="sys-head-ver" aria-label="バージョン">${APP_VERSION}${IS_BETA ? ' β' : ''}</span>` });
 }
 
 /**
  * 計測卓の色（v1.64.3〜。ユーザー指定）：テーブル・プレイヤー・ディーラーを色の丸から選ぶ。
  * 丸は data-tk-felt などをその丸に付けて、CSS の同じ色で描く
+ * v1.65.1〜 色の名前は出さない（丸だけ。名前は読み上げ用の aria-label に。ユーザー指定）
  */
 function tkColorRowsHTML() {
   const row = (k, label, chip) => `<div class="sys-row sys-row-static tkc-row">
     <span>${label}</span>
-    <div class="tkc-sws" role="radiogroup" aria-label="${label}">${TK_COLORS[k].map(([id, name]) => `<button class="tkc-sw${tkColor(k) === id ? ' on' : ''}" data-act="tkc" data-k="${k}" data-v="${id}" role="radio" aria-checked="${tkColor(k) === id}">${chip(id)}<small>${name}</small></button>`).join('')}</div>
+    <div class="tkc-sws" role="radiogroup" aria-label="${label}">${TK_COLORS[k].map(([id, name]) => `<button class="tkc-sw${tkColor(k) === id ? ' on' : ''}" data-act="tkc" data-k="${k}" data-v="${id}" role="radio" aria-checked="${tkColor(k) === id}" aria-label="${name}">${chip(id)}</button>`).join('')}</div>
   </div>`;
   return row('felt', '計測卓のテーブルの色', (id) => `<i class="tkc-chip tkc-chip-felt" data-tk-felt="${id}"></i>`)
     + row('seat', '計測卓のプレイヤー（席）の色', (id) => `<i class="tkc-chip tkc-chip-seat" data-tk-seat="${id}"></i>`)
     + row('dealer', '計測卓のディーラーの色', (id) => `<i class="tkc-chip tkc-chip-dealer" data-tk-dealer="${id}">&#9824;</i>`);
 }
 
-/** 計測卓の色の見本：今の色のテーブルに、ディーラーと席（見るだけ。名前はマーカーの見本と同じ） */
-function tkColorSampleHTML() {
-  const seat = (no, name, pos, act) => `<div class="tk-seat ${act === 'R' ? 'tk-s-r' : ''}">
-    <span class="tk-r1"><i class="tk-no">${no}</i><b>${[...name].slice(0, 2).join('')}</b></span>
-    <span class="tk-r2"><em class="tk-pos">${pos}</em><span class="tk-act tk-a-${act === 'R' ? 'r' : 'f'}">${act}</span></span>
-  </div>`;
-  return `<div class="sys-tkc-sample" aria-hidden="true">${seat(3, 'ノガード', 'CO', 'F')}${dealerSVG()}${seat(6, 'アイヴリス', 'BB', 'R')}</div>`;
-}
-
-/** マーカーの見本：計測卓と同じ席の形に、今の大きさのマーカー（見るだけ。名前はユーザー指定。卓と同じく先頭2文字） */
-function markSampleHTML() {
+/**
+ * 計測卓の見本（v1.65.1〜。マーカーの大きさと卓の色の見本を1つにまとめた。ユーザー指定）：
+ * 今の色のテーブルに、席・ディーラー・今の大きさのマーカー（見るだけ。名前はユーザー指定。卓と同じく先頭2文字）
+ */
+function tkSampleHTML() {
   const seat = (no, name, pos, act, marks) => `<div class="tk-seat ${act === 'R' ? 'tk-s-r' : ''}">
     <span class="tk-r1"><i class="tk-no">${no}</i><b>${[...name].slice(0, 2).join('')}</b></span>
     <span class="tk-r2"><em class="tk-pos">${pos}</em><span class="tk-act tk-a-${act === 'R' ? 'r' : 'f'}">${act}</span></span>
     <span class="tk-mk">${marks.map((c) => `<i class="tk-mk-${c}">${c}</i>`).join('')}</span>
   </div>`;
-  return `<div class="sys-mk-sample" aria-hidden="true">${seat(3, 'ノガード', 'CO', 'R', ['R'])}${seat(6, 'アイヴリス', 'BB', 'F', ['R', 'I', 'O', 'B'])}</div>`;
+  return `<div class="sys-tkc-sample sys-tk-sample" aria-hidden="true">${seat(3, 'ノガード', 'CO', 'F', ['R'])}${dealerSVG()}${seat(6, 'アイヴリス', 'BB', 'R', ['R', 'I', 'O', 'B'])}</div>`;
 }
 
 /**
@@ -417,9 +414,9 @@ function openRates(refreshParent) {
 // ---------- 店舗・レート・レーキの組（v52〜） ----------
 function openShops(refreshParent) {
   page('店舗・レート・レーキ', () => {
-    const shops = shopList().filter((a) => setsOf(a.id).length);
+    const shops = setShopList().filter((a) => setsOf(a.id).length);
     return `
-    <p class="hint sys-note">計測卓で店舗を選ぶと、その店舗の組（レートとレーキ）が出ます。押すと修正・削除できます。店舗は所属から選びます（REG 以外）。</p>
+    <p class="hint sys-note">計測卓で店舗を選ぶと、その店舗の組（レートとレーキ）が出ます。押すと修正・削除できます。店舗は所属から選びます（REG・プライベート以外）。</p>
     ${shops.length ? shops.map((a) => `
       <h2 class="sys-sub">${esc(a.name)}</h2>
       <div class="rk-list">${setsOf(a.id).map((e) => setRowHTML(e)).join('')}</div>`).join('') : '<div class="dt-none">まだありません</div>'}
@@ -468,15 +465,17 @@ async function copyFromProd(refresh) {
 // 自分・REG の人・名前なしも含めて全員出す（ユーザー指定。卓の数字の一覧・コピーとは違う）
 let privSel = null; // 選んでいる日付（なければ一番新しい日）
 const privDaysList = () => (state.privDays || []).map((d) => d.day);
-function privTabHTML() {
+function privTabHTML(fixed = null) {
   const days = privDaysList();
-  if (!days.includes(privSel)) privSel = days[0] || null;
-  const rows = privSel ? privDayRows(privSel) : [];
+  // fixed：見本で出す日付（選んでいる日付 privSel は変えない）
+  if (!fixed && !days.includes(privSel)) privSel = days[0] || null;
+  const sel = fixed || privSel;
+  const rows = sel ? privDayRows(sel) : [];
   const f = (x) => (x == null ? '-' : String(x));
   return `
     <p class="hint sys-note">店舗が「プライベート」の計測卓で数えた数字を、日付ごとに残します（新しい日付から10日分）。自分・REG の人・名前なしも含めて全員出します。プライベート卓では額を聞かず、RFI などの記録も作りません。</p>
     ${days.length ? `
-    <div class="pv-days" role="group" aria-label="日付">${days.map((d) => `<button class="chip chip-toggle ${d === privSel ? 'on' : ''}" data-act="priv-day" data-day="${d}">${privDayLabel(d)}</button>`).join('')}</div>
+    <div class="pv-days" role="group" aria-label="日付">${days.map((d) => `<button class="chip chip-toggle ${d === sel ? 'on' : ''}" data-act="priv-day" data-day="${d}">${privDayLabel(d)}</button>`).join('')}</div>
     <div class="tk-dl-wrap pv-wrap"><table class="tk-dl-table pv-table">
       <thead><tr><th class="tk-dl-name">名前</th><th>VPIP</th><th>PFR</th><th>3bet</th><th>Ft3</th><th>ハンド</th></tr></thead>
       <tbody>${rows.map((r) => `<tr${r.me ? ' class="pv-me"' : ''}>
