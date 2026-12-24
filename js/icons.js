@@ -28,6 +28,8 @@ export const icon = {
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
   check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 'stroke-width="2.6" width="16" height="16"'),
   chevron: svg('<path d="M9 6l6 6-6 6"/>', 'width="18" height="18"'),
+  // メモ（一覧）へ：リングの付いたノート（v1.66.3〜。計測卓の上の帯）
+  notes: svg('<rect x="5.5" y="3.5" width="14" height="17" rx="2"/><path d="M3.5 7.5h4M3.5 12h4M3.5 16.5h4M10.5 8.5h5.5M10.5 12h5.5M10.5 15.5h3.5"/>'),
   memo: svg('<path d="M5 4h14v16H5z"/><path d="M8.5 9h7M8.5 13h7M8.5 17h4"/>', 'width="15" height="15"'),
 };
 

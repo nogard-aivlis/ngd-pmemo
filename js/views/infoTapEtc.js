@@ -51,6 +51,7 @@ const TIP_DEFS = () => ({
   ] },
   's-me': { no: 'S2', t: '自分', rows: [
     [null, '自分', '自分の名前'],
+    [null, 'アプリ上の名前', 'waitinglist、PokerSatelliteでの表示名（複数可）。スクリーンショットの読み取りで計測卓に自動着席させる。<br>［照合］全角半角・大文字小文字・小さいかなの違いは同じとみなす'],
   ] },
   's-names': { no: 'S3', t: 'タグ・所属・レート', rows: [
     [null, 'タグの編集', 'プレイヤーに付けるタグを足す・名前を変える・並べ替える・消す'],
@@ -106,6 +107,7 @@ const TIP_DEFS = () => ({
     [null, '表', 'その日の1人1行の合計（ポジションは分けない）。自分・REG の人・名前なしも出す。ハンドの多い順'],
     [null, 'コピー', 'Excel にそのまま貼れる形（タブ区切り・1行目が見出し）'],
     [null, 'ファイルで保存（CSV）', 'その日の数字を CSV で保存。割合と回数（VPIP・PFR の回数、3bet と Ft3 の回数と機会）'],
+    [null, 'スプレッドシート用にコピー', 'その日の全員を、見出しなし・タブ区切りでコピー。列は日付・名前・ハンド数・コール回数・レイズ回数・3bet機会・3bet回数・被3bet回数・3betへのfold。被3bet回数と 3betへのfold は、3bet への対応を入れたハンドだけ数える'],
   ] },
 });
 
@@ -118,7 +120,7 @@ const stepRow = by(['s-hour:1', 's-scale:1', 's-hands:1', 's-fade:1', 's-mark:1'
   return { hour: 's-hour:1', ls: 's-scale:1', hm: 's-hands:1', fm: 's-fade:1', mk: 's-mark:1' }[act] || null;
 });
 const MAPS = {
-  'sys-base': [...HEAD, ['[data-ix-act="me"]', 's-me:1'], ['[data-ix-act="tags"]', 's-names:1'], ['[data-ix-act="affs"]', 's-names:2'], ['[data-ix-act="rates"]', 's-names:3'],
+  'sys-base': [...HEAD, ['[data-ix-act="me"]', 's-me'], ['[data-ix-act="tags"]', 's-names:1'], ['[data-ix-act="affs"]', 's-names:2'], ['[data-ix-act="rates"]', 's-names:3'],
     // バックアップの中の項目は、この画面では押す所がないので、バックアップの行でまとめて出す（「最終」だけは分ける）
     ['[data-ix-act="backup"] small', 's-backup:1'], ['[data-ix-act="backup"]', 's-backup'],
     ['.sys-row-static:not(.tkc-row)', stepRow], ['.sys-foot', 's-data:1,2']],
@@ -126,7 +128,7 @@ const MAPS = {
   'sys-table': [...HEAD, ['[data-ix-act="shops"]', 's-shops:1,2'], ['.sys-tk-sample', 's-tsample:1'],
     ['.tkc-row', by(['s-color:1', 's-color:2', 's-color:3'], (el) => `s-color:${{ felt: 1, seat: 2, dealer: 3 }[el.querySelector('[data-k]')?.dataset.k] || 1}`)],
     ['.sys-row-static', stepRow]],
-  'sys-priv': [...HEAD, ['.pv-days, .sys-note, .dt-none', 's-priv:1'], ['[data-ix-act="priv-copy"]', 's-priv:3'], ['[data-ix-act="priv-csv"]', 's-priv:4'],
-    ['.pv-hint', by(['s-priv:2', 's-priv:3,4'], (el) => (el.textContent.includes('コピー') ? 's-priv:3,4' : 's-priv:2'))], ['.pv-wrap', 's-priv:2']],
+  'sys-priv': [...HEAD, ['.pv-days, .sys-note, .dt-none', 's-priv:1'], ['[data-ix-act="priv-copy"]', 's-priv:3'], ['[data-ix-act="priv-csv"]', 's-priv:4'], ['[data-ix-act="priv-sheet"]', 's-priv:5'],
+    ['.pv-hint', by(['s-priv:2', 's-priv:3,4,5'], (el) => (el.textContent.includes('コピー') ? 's-priv:3,4,5' : 's-priv:2'))], ['.pv-wrap', 's-priv:2']],
 };
 addScreens(Object.keys(MAPS), { map: MAPS, tips: TIP_DEFS });

@@ -68,8 +68,8 @@ let lastTable = null; // 置き場所を決めるときに使う見本の卓
 function tableScreen(t) {
   return `
     <header class="page-bar">
-      <button class="ic" data-act="close" aria-label="閉じる">${icon.close}</button>
-      <h1>計測卓</h1>
+      <h1 class="tk-title">計測卓</h1>
+      <button class="ic tk-memo" data-act="close" aria-label="メモ（一覧）へ">${icon.notes}</button>
       <button class="tk-reset" data-act="reset">リセット</button>
       <span class="tk-size" role="group" aria-label="席の数"><button class="on" data-act="size">9人</button><button data-act="size">10人</button></span>
     </header>
@@ -130,7 +130,7 @@ const TIP_DEFS = () => ({
   't-top': { no: 'T1', t: '上の帯', rows: [
     [TK.reset, 'リセット', '席を全て空席にする。計測した数値は残る'],
     [TK.size, '9人 ／ 10人', '席の数の切り替え'],
-    [ico(icon.close), '閉じる', '一覧に戻る（卓の状態は残る）'],
+    [ico(icon.notes), 'メモ', 'プレイヤーの一覧（メモ）に行く。卓の状態は残り、一覧の左上の卓のアイコンで戻れる。アプリを開くと最初に計測卓が出る'],
   ] },
   't-clock': { no: 'T2', t: '時刻とハンド数', rows: [
     [TK.clock, '時刻', '今の時刻と、今日数えたハンド数'],
@@ -139,7 +139,7 @@ const TIP_DEFS = () => ({
     [TK.hh, 'HH 入力', '5個前のハンドから選んでハンドヒストリーを入力できる。入力したHHは、参加者のデータに追加される'],
     [TK.held, '続き', 'HH 入力を「保留」したとき。押すと続きから（保存か破棄で消える。アプリを閉じると消える）'],
     [TK.cam, 'スクショ', 'waitinglist・PokerSatellite の卓のスクショから名前を読んで、仮で座らせる'],
-    [TK.data, '数字の一覧', '今座っている人の VPIP / PFR / 3bet / Ft3 とハンド数の表。「コピー」で Discord などに貼る文字をコピー（自分と REG の人は出さない）'],
+    [TK.data, '数字の一覧', '今座っている人の VPIP / PFR / 3bet / Ft3 とハンド数の表。「コピー」で Discord などに貼る文字をコピー（自分と REG の人は出さない）<br>［プライベート卓］自分・REG の人も入れて全員、今日この卓で数えた分を出す'],
   ] },
   't-dealer': { no: 'T4', t: 'ディーラー', rows: [
     [TK.dealer(), 'ディーラー', '1番と最後の席の間（飾り）。色はシステム →「計測卓」タブで選べる'],
@@ -174,7 +174,7 @@ const TIP_DEFS = () => ({
   ] },
   't-pill': { no: 'T11', t: '額の札', rows: [
     [pill('額 ?'), '額 ?', 'raiseした人の詳細入力'],
-    [pill('500・3betに ?'), '3betに ?', '3bet を受けたオープンの人は、その後の対応（fold / call / 4bet）も選ぶ'],
+    [pill('500・3betに ?'), '3betに ?', '3bet を受けたオープンの人は、その後の対応（fold / call / 4bet）も選ぶ。3bet の数字入力で OK を押すと、オープンの人の入力が自動で開く（プライベート卓は 3bet にしたとき）'],
     [pill('500・3bet→fold', true), '入れた', '黄色の塗り＝入れた。額はチップの額のまま出る'],
     [null, '入れなくてもよい', '額・対応を入れなくても「次へ」で進める（入れた分から RFI などの記録を自動で作る）'],
   ] },
@@ -225,6 +225,7 @@ const TIP_DEFS = () => ({
   'm-stats': { no: 'M7', t: '数字', rows: [
     [null, '33 ／ 21/64', 'VPIP / PFR / 3bet / Ft3 の %（四捨五入）と、その下に数えた回数'],
     [null, 'ハンド', '数えたハンド数'],
+    [null, '数え方', '《VPIP》SBのcallは入る。BB のチェックは入らない<br>《3bet》機会は、オープンの後から 3bet までに順番が来た人と、オープンより前にリンプした人<br>《Ft3》3bet を受けた後のアクション（fold / call / 4bet）を入れたハンドだけ数える。cold 4bet があったハンドは数えない<br>《ウォーク》全員 fold の場合は、最後のプレイヤーは数えない'],
   ] },
   'm-rows': { no: 'M8', t: 'メニューの行', rows: [
     [null, 'ここをボタンにする', 'この席にボタンを動かす'],
@@ -258,7 +259,7 @@ const MENU_MAP = [
   ['.tk-m-rg', 'm-rg:1+m-tools:2'],
   ['.tk-m-chips', 'm-prof:1'], ['.tk-m-traits', 'm-prof:2'],
   ['.tk-sp', 'm-split'],
-  ['.tk-st > div', by(['m-stats:2', 'm-stats:1'], (el) => (el.querySelector('small')?.textContent.trim() === 'ハンド' ? 'm-stats:2' : 'm-stats:1'))],
+  ['.tk-st > div', by(['m-stats:2', 'm-stats:1,3'], (el) => (el.querySelector('small')?.textContent.trim() === 'ハンド' ? 'm-stats:2' : 'm-stats:1,3'))],
   ['.tk-m-row', by(['m-rows:1', 'm-rows:2', 'm-rows:3'], (el) => ({ button: 'm-rows:1', away: 'm-rows:2', back: 'm-rows:2' }[el.dataset.v] || 'm-rows:3'))],
 ];
 

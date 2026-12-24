@@ -215,6 +215,9 @@ async function boot() {
   subscribe(syncNotice);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNotice(); });
   navigator.serviceWorker?.ready.then(syncNotice).catch(() => {});
+  // アプリを開いたら最初に計測卓を出す（v1.66.3〜。ユーザー指定。メモ＝一覧へは卓の上の帯のボタンで行く）
+  // デモ（?demo。テスト用）は今まで通り一覧から。?demo&start=table で計測卓から（AI 判断）
+  if (!params.has('demo') || params.get('start') === 'table') openTable({ onToggle: onTableToggle, openDetail });
   // Android の共有メニューから画像を受け取った（sw.js の share-target → ?share=1 で開き直す）→ 計測卓で読み取る
   if (params.has('share')) {
     history.replaceState(history.state, '', location.pathname);

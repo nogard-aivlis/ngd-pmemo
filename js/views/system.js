@@ -13,7 +13,7 @@ import { downloadBackup, canShareFile, shareBackup, readBackup, applyBackup } fr
 import { backupDue, syncBackupNotice, setBackupNotify, notifySupported, BACKUP_DAYS } from '../backupAlert.js';
 import { infoButtonHTML } from './info.js';
 import { appNamesHTML, addAppName, removeAppName } from './appNames.js';
-import { statRates, statLineText, statsTableHTML, myName, privDayRows, privDayLabel, privExportText } from '../track.js';
+import { statRates, statLineText, statsTableHTML, myName, privDayRows, privDayLabel, privExportText, privSheetText } from '../track.js';
 import { setShopList, setsOf, setRowHTML, openRakeSetForm } from './rakeSets.js';
 
 const up = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>';
@@ -193,6 +193,7 @@ export function openSystem() {
       case 'backup': openBackup(draw); break;
       case 'priv-day': privSel = b.dataset.day; draw(); break;
       case 'priv-copy': await privCopy(b); break;
+      case 'priv-sheet': await privCopy(b, true); break;
       case 'priv-csv': privCsv(); break;
       case 'beta-copy': copyFromProd(draw); break;
       case 'undo-replace': undoPrev(draw); break;
@@ -487,13 +488,15 @@ function privTabHTML(fixed = null) {
       <button class="btn" data-act="priv-csv">ファイルで保存（CSV）</button>
       <button class="btn btn-primary" data-act="priv-copy">${icon.copy}コピー</button>
     </div>
-    <small class="hint pv-hint">コピーは Excel にそのまま貼れる形（1行目が見出し）。割合と回数（VPIP・PFR の回数、3bet と Ft3 の回数と機会）を書き出します</small>`
+    <button class="btn btn-primary pv-sheet" data-act="priv-sheet">${icon.copy}スプレッドシート用にコピー</button>
+    <small class="hint pv-hint">コピーは Excel にそのまま貼れる形（1行目が見出し）。割合と回数（VPIP・PFR の回数、3bet と Ft3 の回数と機会）を書き出します。スプレッドシート用は見出しなしで、日付・名前・ハンド数・コール回数・レイズ回数・3bet機会・3bet回数・被3bet回数・3betへのfold の順</small>`
     : '<div class="dt-none">まだありません（計測卓の店舗を「プライベート」にして数えると、ここに日付ごとに出ます）</div>'}`;
 }
-async function privCopy(b) {
+// sheet：スプレッドシート用（見出しなし・回数だけ。track.js の privSheetText。v1.66.3〜）
+async function privCopy(b, sheet = false) {
   if (!privSel) return;
-  const text = privExportText([privSel], '\t');
-  try { await navigator.clipboard.writeText(text); toast(`${privDayLabel(privSel)}の数字をコピーしました`); return; } catch { /* 下の欄で */ }
+  const text = sheet ? privSheetText(privSel) : privExportText([privSel], '\t');
+  try { await navigator.clipboard.writeText(text); toast(`${privDayLabel(privSel)}の数字をコピーしました${sheet ? '（スプレッドシート用）' : ''}`); return; } catch { /* 下の欄で */ }
   const box = b.closest('.page-inner')?.querySelector('.pv-fallback');
   if (!box) return;
   box.innerHTML = `<small class="hint">長押しで選んでコピーしてください</small><textarea class="tk-copy-text" readonly rows="6">${esc(text)}</textarea>`;
