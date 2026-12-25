@@ -60,13 +60,17 @@ const root = () => document.getElementById('modal-root');
 const dirtyFns = new Set();
 export const hasUnsaved = () => [...dirtyFns].some((f) => { try { return !!f(); } catch { return false; } });
 
-export function openSheet({ kind = 'sheet', render, onClose, guard, dirty, cls = '' }) {
+export function openSheet({ kind = 'sheet', render, onClose, guard, dirty, cls = '', instant = false }) {
   const wrap = document.createElement('div');
   wrap.className = `overlay overlay-${kind} ${cls}`.trim();
   wrap.innerHTML = `<div class="${kind}" role="dialog"></div>`;
   const panel = wrap.firstElementChild;
   root().appendChild(wrap);
-  requestAnimationFrame(() => wrap.classList.add('open'));
+  // instant：すべらせずにすぐ出す（起動直後の計測卓。v1.67.1〜。閉じるときは今まで通りすべらせる）
+  if (instant) {
+    wrap.classList.add('no-anim', 'open');
+    requestAnimationFrame(() => requestAnimationFrame(() => wrap.classList.remove('no-anim')));
+  } else requestAnimationFrame(() => wrap.classList.add('open'));
 
   let closed = false;
   let busy = false;

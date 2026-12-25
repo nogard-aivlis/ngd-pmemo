@@ -80,7 +80,8 @@ export const PF_LABEL = { o: 'オリジナル', c: 'コーラー' };
                listScale:80〜140（一覧の名前・VPIP の行・RFI などの欄の表示の大きさ %。10% 刻み。v60〜）,
                handsMax:4〜16（2刻み）| 0（一覧のハンドの行に出す数。新しいものから。0＝全部。v62〜）,
                fadeMonths:0〜6（一覧で、これより前の記録の額・ハンドを薄くする（月）。0＝今日の営業日より前。v62〜）,
-               tkColor:{ felt, seat, dealer }（計測卓の色。値は TK_COLORS の id。v1.64.3〜） }
+               tkColor:{ felt, seat, dealer }（計測卓の色。値は TK_COLORS の id。v1.64.3〜）,
+               flick:true|false（左右のフリックで計測卓と一覧を切り替える。初めはオフ。v1.67.0〜） }
    lastBackupAt：最後に「共有して保存」した時刻（ダウンロードは数えない）
  }
  カードは "As" "Td" "8h" "3c" の形式（ランク + スート s/h/d/c）
@@ -187,7 +188,7 @@ export function defaultState() {
     me: { name: '自分', stats: {}, appNames: [] },
     table: null,
     privDays: [],
-    settings: { dayStartHour: 5, tagFilter: [], lastBackupAt: null, backupNotify: false, rangeView: 'flat', markSize: 12, listScale: 100, handsMax: 8, fadeMonths: 1, tkColor: { ...TK_COLOR_DEF } },
+    settings: { dayStartHour: 5, tagFilter: [], lastBackupAt: null, backupNotify: false, rangeView: 'flat', markSize: 12, listScale: 100, handsMax: 8, fadeMonths: 1, tkColor: { ...TK_COLOR_DEF }, flick: false },
   };
 }
 
@@ -382,6 +383,8 @@ export function migrate(raw) {
   // v62：一覧のハンドの数（初期 8。0＝全部）・古い記録を薄くする期間（初期 1ヶ月）
   s.settings.handsMax = HANDS_MAXES.includes(Number(s.settings.handsMax)) ? Number(s.settings.handsMax) : 8;
   s.settings.fadeMonths = FADE_MONTHS.includes(Number(s.settings.fadeMonths)) ? Number(s.settings.fadeMonths) : 1;
+  // v1.67.0：左右のフリックで計測卓と一覧を切り替える。true のときだけオン（初めはオフ）
+  s.settings.flick = s.settings.flick === true;
   // v1.64.3：計測卓の色。ない・知らない値は初期の色
   { const c = s.settings.tkColor && typeof s.settings.tkColor === 'object' ? s.settings.tkColor : {};
     s.settings.tkColor = Object.fromEntries(Object.keys(TK_COLORS).map((k) => [k, okTkColor(k, c[k]) ? c[k] : TK_COLOR_DEF[k]])); }

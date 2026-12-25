@@ -20,9 +20,10 @@ const up = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="
 const down = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
 
 // tabs：上のタブの HTML を返す関数（トップだけ。v62〜）。head：見出しの右に出すもの（トップのバージョン。v62〜）
-function page(title, renderBody, onClick, onMount, { tabs = null, head = '' } = {}) {
+function page(title, renderBody, onClick, onMount, { tabs = null, head = '', onClose = null } = {}) {
   openSheet({
     kind: 'page',
+    onClose,
     render(el, close) {
       el.innerHTML = `
         <header class="page-bar">
@@ -115,6 +116,12 @@ export function sysBodyHTML(tab, { privDay = null } = {}) {
       <button class="sys-row" data-act="shops"><span>店舗・レート・レーキ<small>計測卓で店舗を選ぶと出る組</small></span><em>${state.rakeSets.length}件</em>${icon.chevron}</button>
     </div>
     <div class="sys-group">
+      <div class="sys-row sys-row-static sys-flick-row">
+        <span>左右のフリックで切り替え<small>計測卓で左→右にはらうと一覧、一覧で右→左にはらうと計測卓（狭い画面だけ。画面の端からは使えません）</small></span>
+        <button class="switch ${state.settings.flick ? 'on' : ''}" data-act="flick" role="switch" aria-checked="${!!state.settings.flick}"><i></i></button>
+      </div>
+    </div>
+    <div class="sys-group">
       <div class="sys-row sys-row-static">
         <span>計測卓のマーカーの大きさ<small>分割ある人の R・I・O・B の丸</small></span>
         <div class="stepper">
@@ -131,8 +138,9 @@ export function sysBodyHTML(tab, { privDay = null } = {}) {
   })[tab]();
 }
 
-export function openSystem() {
-  sysTab = 'base';
+// tab：最初に開くタブ（計測卓から開くときは 'table'。v1.67.1〜）。onClose：閉じたとき（計測卓の描き直し）
+export function openSystem({ tab = 'base', onClose = null } = {}) {
+  sysTab = SYS_TABS.some((x) => x.id === tab) ? tab : 'base';
   page('システム', () => sysBodyHTML(sysTab),
   async (b, draw) => {
     switch (b.dataset.act) {
@@ -154,6 +162,7 @@ export function openSystem() {
         draw();
         break;
       }
+      case 'flick': state.settings.flick = !state.settings.flick; commit(); draw(); break;
       case 'mk': {
         const n = MARK_SIZES.indexOf(markSize()) + Number(b.dataset.v);
         if (n < 0 || n >= MARK_SIZES.length) return;
@@ -205,7 +214,7 @@ export function openSystem() {
         b.closest('.sys-tabs')?.nextElementSibling?.scrollTo?.(0, 0); // タブを変えたら一番上から
         break;
     }
-  }, null, { tabs: () => sysTabsHTML(), head: `<span class="sys-head-ver" aria-label="バージョン">${APP_VERSION}${IS_BETA ? ' β' : ''}</span>` });
+  }, null, { tabs: () => sysTabsHTML(), head: `<span class="sys-head-ver" aria-label="バージョン">${APP_VERSION}${IS_BETA ? ' β' : ''}</span>`, onClose });
 }
 
 /**

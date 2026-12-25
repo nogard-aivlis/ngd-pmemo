@@ -5,7 +5,7 @@
   "lang": "ja",
   "start_url": "./",
   "scope": "./",
-  "display": "standalone",
+  "display": "fullscreen",
   "orientation": "any",
   "background_color": "#101317",
   "theme_color": "#101317",

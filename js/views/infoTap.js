@@ -148,7 +148,7 @@ const SAMPLE_HH = { situation: 'SRP', multiway: false, straddle: false, heroPos:
 
 const TIP_DEFS = () => ({
   'l-top': { no: 'L1', t: '上の帯のボタン', rows: [
-    [ico(icon.table), '計測卓', '計測卓を開く（VPIP などを数える卓）'],
+    [ico(icon.table), '計測卓', '計測卓を開く（VPIP などを数える卓）。システムの「左右のフリックで切り替え」をオンにすると、一覧で右から左へはらっても開く'],
     [ico(icon.info), 'インフォメーション', 'この画面'],
     [ico(icon.sliders), '表示設定', 'タグでの絞り込み'],
     [ico(icon.gear), 'システム', '設定画面。バックアップを取っていないと赤い点がつく'],

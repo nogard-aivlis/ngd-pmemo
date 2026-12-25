@@ -71,9 +71,9 @@ function tableScreen(t) {
       <h1 class="tk-title">計測卓</h1>
       <button class="ic tk-memo" data-act="close" aria-label="メモ（一覧）へ">${icon.notes}</button>
       <button class="tk-reset" data-act="reset">リセット</button>
-      <span class="tk-size" role="group" aria-label="席の数"><button class="on" data-act="size">9人</button><button data-act="size">10人</button></span>
+      <button class="ic tk-sys" data-act="system" aria-label="システム">${icon.gear}</button>
     </header>
-    <div class="tk-stage">${stageHTML(t)}</div>
+    <div class="tk-stage">${stageHTML(t, { size: true }) /* 9人／10人は狭い画面と同じく時刻の下（v1.67.1〜） */}</div>
     <div class="tk-bottom">
       <div class="tk-checks">
         <label><input type="checkbox" tabindex="-1">ストラドル</label>
@@ -129,11 +129,12 @@ const pill = (t, done = false) => tk(`<span class="tk-pill ${done ? 'is-done' : 
 const TIP_DEFS = () => ({
   't-top': { no: 'T1', t: '上の帯', rows: [
     [TK.reset, 'リセット', '席を全て空席にする。計測した数値は残る'],
-    [TK.size, '9人 ／ 10人', '席の数の切り替え'],
-    [ico(icon.notes), 'メモ', 'プレイヤーの一覧（メモ）に行く。卓の状態は残り、一覧の左上の卓のアイコンで戻れる。アプリを開くと最初に計測卓が出る'],
+    [ico(icon.notes), 'メモ', 'プレイヤーの一覧（メモ）に行く。卓の状態は残り、一覧の左上の卓のアイコンで戻れる。アプリを開くと最初に計測卓が出る。システムの「左右のフリックで切り替え」をオンにすると、卓で左から右へはらっても行ける'],
+    [ico(icon.gear), 'システム', 'システム（設定）を開く。'],
   ] },
-  't-clock': { no: 'T2', t: '時刻とハンド数', rows: [
+  't-clock': { no: 'T2', t: '時刻・ハンド数・席の数', rows: [
     [TK.clock, '時刻', '今の時刻と、今日数えたハンド数'],
+    [TK.size, '9人 ／ 10人', '席の数の切り替え'],
   ] },
   't-btns': { no: 'T3', t: '右上のボタン', rows: [
     [TK.hh, 'HH 入力', '5個前のハンドから選んでハンドヒストリーを入力できる。入力したHHは、参加者のデータに追加される'],
@@ -250,7 +251,7 @@ const TABLE_MAP = [
   ['.tk-hands', 't-clock:1'], ['.tk-hh', 't-btns:1,2'], ['.tk-cam', 't-btns:3'], ['.tk-data', 't-btns:4'], ['.tk-dealer-wrap', 't-dealer:1'],
   ['.tk-checks label', by(['t-checks:1', 't-checks:2'], (el) => (txt(el).includes('ストラドル') ? 't-checks:1' : 't-checks:2'))],
   ['.tk-next', 't-next:1'], ['.tk-back', 't-next:2'],
-  ['.tk-reset', 't-top:1'], ['.tk-size', 't-top:2'], ['.page-bar [data-ix-act="close"]', 't-top:3'],
+  ['.tk-reset', 't-top:1'], ['.tk-size', 't-clock:2'], ['.page-bar [data-ix-act="close"]', 't-top:2'], ['.page-bar [data-ix-act="system"]', 't-top:3'],
 ];
 const MENU_MAP = [
   ['.tk-m-name', 'm-name:1'], ['.tk-m-sub', 'm-name:2'], ['.tk-m-cards', 'm-cards:1'],

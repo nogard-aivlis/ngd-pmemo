@@ -14,7 +14,7 @@ import { syncBackupNotice } from './backupAlert.js';
 import { openRange } from './views/rangeEditor.js';
 import { openRangeList } from './views/rangeList.js';
 import { defaultRangePos } from './rangeData.js';
-import { openTable, isTableOpen } from './views/table.js';
+import { openTable, isTableOpen, closeTable } from './views/table.js';
 import { takeSharedImage } from './views/tableScan.js';
 
 const ui = { tab: 'all', selectedId: null, detailOpen: false };
@@ -191,6 +191,55 @@ app.addEventListener('pointermove', (e) => {
 ['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => app.addEventListener(t, () => { if (pressTimer) cancelPress(); }));
 app.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-act="entry"]')) e.preventDefault(); });
 
+// ---------- 左右のフリックで計測卓と一覧を切り替える（v1.67.0〜。ユーザー指定。システム →「計測卓」でオン・オフ。初めはオフ） ----------
+// 向きは広い画面の並び（左に一覧・右に計測卓）に合わせる：計測卓で左→右＝一覧へ、一覧で右→左＝計測卓へ
+// 狭い画面だけ。画面の端（Android の「戻る」の操作）・横にスクロールする所・入力欄・数字入力の上・ほかの画面やシートが開いているときは使わない（AI 判断）
+const FLICK = { min: 60, ratio: 1.5, ms: 700, edge: 24 };
+let flick = null;
+/** 今フリックで切り替えられるか：'table'（計測卓が一番上）| 'list'（一覧だけ）| null。target があれば、その上で始めたかも見る */
+function flickMode(target = null) {
+  if (!state.settings.flick || wide.matches) return null;
+  if (document.querySelector('.tk-pad')) return null;
+  const ov = [...document.querySelectorAll('#modal-root > .overlay.open')];
+  if (isTableOpen()) {
+    const top = ov[ov.length - 1];
+    return top?.classList.contains('tk-overlay') && (!target || top.contains(target)) ? 'table' : null;
+  }
+  if (ov.length || ui.detailOpen) return null;
+  return !target || target.closest?.('.pane-list') ? 'list' : null;
+}
+/** 横にスクロールできる所（一覧のタブの帯など）の中か */
+function inHScroll(el) {
+  for (let n = el; n && n !== document.body; n = n.parentElement) {
+    if (n.scrollWidth > n.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(n).overflowX)) return true;
+  }
+  return false;
+}
+document.addEventListener('touchstart', (e) => {
+  flick = null;
+  if (e.touches.length !== 1) return;
+  const p = e.touches[0];
+  if (p.clientX < FLICK.edge || p.clientX > window.innerWidth - FLICK.edge) return;
+  const el = e.target instanceof Element ? e.target : null;
+  if (!el || el.closest('input, textarea, select, .tabs, .tk-pad') || inHScroll(el)) return;
+  const mode = flickMode(el);
+  if (mode) flick = { mode, x: p.clientX, y: p.clientY, t: Date.now() };
+}, { passive: true });
+document.addEventListener('touchmove', (e) => { if (flick && e.touches.length > 1) flick = null; }, { passive: true });
+document.addEventListener('touchcancel', () => { flick = null; }, { passive: true });
+document.addEventListener('touchend', (e) => {
+  const f = flick;
+  flick = null;
+  if (!f || e.touches.length) return;
+  const p = e.changedTouches[0];
+  const dx = p.clientX - f.x, dy = p.clientY - f.y;
+  if (Date.now() - f.t > FLICK.ms || Math.abs(dx) < FLICK.min || Math.abs(dx) < Math.abs(dy) * FLICK.ratio) return;
+  // 途中で長押しのメニューなどが開いたら切り替えない
+  if (flickMode() !== f.mode) return;
+  if (f.mode === 'table' && dx > 0) closeTable();
+  else if (f.mode === 'list' && dx < 0) openTable({ onToggle: onTableToggle, openDetail });
+}, { passive: true });
+
 wide.addEventListener('change', () => {
   // Foldを開閉したときの切り替え
   if (wide.matches && !isTableOpen() && ui.detailOpen) closeDetailLayer();
@@ -217,7 +266,8 @@ async function boot() {
   navigator.serviceWorker?.ready.then(syncNotice).catch(() => {});
   // アプリを開いたら最初に計測卓を出す（v1.66.3〜。ユーザー指定。メモ＝一覧へは卓の上の帯のボタンで行く）
   // デモ（?demo。テスト用）は今まで通り一覧から。?demo&start=table で計測卓から（AI 判断）
-  if (!params.has('demo') || params.get('start') === 'table') openTable({ onToggle: onTableToggle, openDetail });
+  // 起動のときはすべらせずにすぐ出す（v1.67.1〜。右からすべって出るのが格好悪いため。ユーザー指定）
+  if (!params.has('demo') || params.get('start') === 'table') openTable({ onToggle: onTableToggle, openDetail, instant: true });
   // Android の共有メニューから画像を受け取った（sw.js の share-target → ?share=1 で開き直す）→ 計測卓で読み取る
   if (params.has('share')) {
     history.replaceState(history.state, '', location.pathname);

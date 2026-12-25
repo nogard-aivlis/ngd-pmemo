@@ -31,11 +31,12 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 /* 画面の表示領域にぴったり合わせる（100dvh だとスマホのナビゲーションバーの分はみ出すことがある） */
 .layout { position: fixed; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); overflow: hidden; }
 .pane { min-height: 0; min-width: 0; display: flex; flex-direction: column; position: relative; }
-.pane-list { padding-top: env(safe-area-inset-top); }
+/* 一覧は全画面のときも上まで使う（v1.67.2〜。ユーザー指定。計測卓と同じ。詳細などほかの画面は今まで通り上の安全な余白を空ける） */
+.pane-list { padding-top: 0; }
 .pane-detail {
   position: absolute; inset: 0; background: var(--bg); z-index: 5;
   transform: translateX(100%); transition: transform .2s ease;
-  padding-top: env(safe-area-inset-top);
+  padding-top: 0; /* 全画面のときも上まで使う（v1.67.2〜。ユーザー指定。外側の画面はカメラに名前がかかってよい） */
 }
 .layout.show-detail .pane-detail { transform: none; }
 
@@ -1542,3 +1543,21 @@ body.tk-wide .overlay.wn-overlay:not(.tk-overlay):not(.tk-side) { right: 0; }
 .page-bar .tk-memo { margin-right: auto; color: var(--text); border: 1px solid var(--line); border-radius: 9px; }
 /* v1.66.3：システムのプライベート卓「スプレッドシート用にコピー」（コピー・CSV の下に幅いっぱい） */
 .pv-sheet { width: 100%; margin: 0 0 4px; }
+
+/* 起動直後の計測卓はすべらせずにすぐ出す（v1.67.1〜。ui.js の openSheet の instant） */
+.overlay.no-anim, .overlay.no-anim > .page { transition: none !important; }
+
+/* 9人／10人の置き場所（v1.67.1〜。全画面でカメラの穴に重ならないように。ユーザー指定）
+   卓の左上の時刻の下（狭い画面・広い画面とも）。
+   計測卓は全画面のときも上まで使う（ほかの画面は今まで通り上の安全な余白を空ける） */
+.tk-size-st { position: absolute; top: 34px; left: 12px; z-index: 3; }
+/* 広い画面は右上にカメラがあるので、上の帯の右端（リセット）を少し左に（AI 判断） */
+@media (min-width: 600px) { .overlay.tk-overlay .page-bar { padding-right: 64px; } }
+.overlay.tk-overlay > .page { padding-top: 0; }
+
+/* 詳細は全画面のとき上まで使う（v1.67.2〜。ユーザー指定。上の .pane-detail と、計測卓から開く見るだけの詳細 .dt-peek）。
+   広い画面（内側の画面）は右上のカメラを避けて、上の帯の右を 64px あける（計測卓と同じ。卓を開いて左に出す詳細はカメラから遠いので今まで通り） */
+.overlay.dt-peek > .page { padding-top: 0; }
+@media (min-width: 600px) {
+  .layout:not(.tk-left) .pane-detail .dt-bar { padding-right: 64px; }
+}

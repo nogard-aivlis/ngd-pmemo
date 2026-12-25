@@ -91,6 +91,9 @@ const TIP_DEFS = () => ({
     [null, '組', '店舗ごとに、レートとレーキの組を登録する。計測卓で店舗を選ぶと、その店舗の組が出る（押すとレートとレーキが卓に入る）'],
     [null, 'レーキ', '% レーキ（上限・端数の切り上げ／切り捨て）か、タイムレーキ（/h・/0.5h）。単位は bb か点数'],
   ] },
+  's-flick': { no: 'S17', t: '左右のフリックで切り替え', rows: [
+    ['<span class="switch on"><i></i></span>', 'オン・オフ', '左右のフリック入力で、計測卓とメモを行き来できます。画面の端では反応しません'],
+  ] },
   's-mark': { no: 'S13', t: '計測卓のマーカーの大きさ', rows: [
     [stepper('12px'), '大きさ', '分割マーカー（R・I・O・B）の丸の大きさ'],
   ] },
@@ -125,7 +128,7 @@ const MAPS = {
     ['[data-ix-act="backup"] small', 's-backup:1'], ['[data-ix-act="backup"]', 's-backup'],
     ['.sys-row-static:not(.tkc-row)', stepRow], ['.sys-foot', 's-data:1,2']],
   'sys-list': [...HEAD, ['.sys-ls-sample', 's-lsample:1'], ['.sys-row-static', stepRow]],
-  'sys-table': [...HEAD, ['[data-ix-act="shops"]', 's-shops:1,2'], ['.sys-tk-sample', 's-tsample:1'],
+  'sys-table': [...HEAD, ['[data-ix-act="shops"]', 's-shops:1,2'], ['.sys-flick-row', 's-flick:1'], ['.sys-tk-sample', 's-tsample:1'],
     ['.tkc-row', by(['s-color:1', 's-color:2', 's-color:3'], (el) => `s-color:${{ felt: 1, seat: 2, dealer: 3 }[el.querySelector('[data-k]')?.dataset.k] || 1}`)],
     ['.sys-row-static', stepRow]],
   'sys-priv': [...HEAD, ['.pv-days, .sys-note, .dt-none', 's-priv:1'], ['[data-ix-act="priv-copy"]', 's-priv:3'], ['[data-ix-act="priv-csv"]', 's-priv:4'], ['[data-ix-act="priv-sheet"]', 's-priv:5'],

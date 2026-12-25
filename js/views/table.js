@@ -8,6 +8,7 @@ import { openSheet, toast, confirmDialog, pushLayer, dropLayer } from '../ui.js'
 import { splitMarks, splitDetail, ensureTable, layout, actOf, cycleAct, nextHand, undoHand, seatName, UNDO_MAX, sit, sitAnon, leave, setAway, setButton, anonToPlayer, resize, resetTable, statRates, myLabel, isTmp, tmpCount, applyScan, raiseFlow, tableRate, setTableRate, currentHand, handSummary, myName, tableShop, setTableShop, setTableSet, isPrivTable, tableCopyText, tableStatRows, whoOf, findHand, handTargets, cardsConflict, targetLabels, setHandCards } from '../track.js';
 import { openCardPicker } from './cardPicker.js';
 import { infoButtonHTML } from './info.js';
+import { backupDue } from '../backupAlert.js';
 import { seatImageBlob } from '../seatImage.js';
 import { openEditor } from './editor.js';
 import { openRangeList, rfiAllMiniHTML } from './rangeList.js';
@@ -624,7 +625,7 @@ export function placeStage(stage, t) {
   const rectOf = (node) => { const r = node.getBoundingClientRect(); return { l: r.left - sr.left, t: r.top - sr.top, r: r.right - sr.left, b: r.bottom - sr.top }; };
   const marks = [...stage.querySelectorAll('.tk-mk')];
   if (marks.length) {
-    const obst = [...stage.querySelectorAll('.tk-dbtn, .tk-coins, .tk-pill, .tk-dealer-wrap, .tk-hh, .tk-cam, .tk-data, .tk-hands, .tk-tmp-tag')].map(rectOf);
+    const obst = [...stage.querySelectorAll('.tk-dbtn, .tk-coins, .tk-pill, .tk-dealer-wrap, .tk-hh, .tk-cam, .tk-data, .tk-hands, .tk-size, .tk-tmp-tag')].map(rectOf);
     const seatRects = [...stage.querySelectorAll('.tk-seat')].map((node) => ({ i: Number(node.dataset.seat), ...rectOf(node) }));
     marks.forEach((mk) => {
       const i = Number(mk.closest('.tk-seat').dataset.seat);
@@ -653,7 +654,9 @@ export function placeStage(stage, t) {
  * 卓（#tk-stage）の中身：フェルト・中央・時刻・右上のボタン・ディーラー・席・D・コイン・札（v1.65.3〜 インフォメーションの見本でも使うので切り出した）
  * padSeat：数字入力を開いている席（札の色）、pad：数字入力の HTML。置き場所は placeStage で決める
  */
-export function stageHTML(t, { padSeat = null, pad = '' } = {}) {
+// 9人／10人の切り替え。卓の左上の時刻の下（v1.67.1〜。全画面でカメラの穴に重ならないように。狭い画面・広い画面とも。ユーザー指定）
+export const sizeHTML = (t, cls = '') => `<span class="tk-size ${cls}" role="group" aria-label="席の数"><button class="${t.size === 9 ? 'on' : ''}" data-act="size" data-v="9">9人</button><button class="${t.size === 10 ? 'on' : ''}" data-act="size" data-v="10">10人</button></span>`;
+export function stageHTML(t, { padSeat = null, pad = '', size = false } = {}) {
   const L = layout(t);
   const rate = tableRate(t);
   const needs = pillNeeds(t, L);
@@ -665,6 +668,7 @@ export function stageHTML(t, { padSeat = null, pad = '' } = {}) {
               <button class="tk-board" data-act="board" aria-label="ボードを入力">${[0, 1, 2, 3, 4].map((k) => cardHTML(t.board[k])).join('')}</button>
             </div>
             <div class="tk-hands"><b class="tk-clock">${clockText()}</b>今日 ${t.hands}ハンド</div>
+            ${size ? sizeHTML(t, 'tk-size-st') : ''}
             <button class="tk-hh ${hhHeld() ? 'is-held' : ''}" data-act="hh" aria-label="${hhHeld() ? '保留中の HH 入力を続ける' : 'HHを入力'}"><span class="hh-btn"><span>HH</span></span>${hhHeld() ? '続き' : '入力'}</button>
             <button class="tk-cam" data-act="cam" aria-label="スクショから名前を読み取る">${icon.camera}</button>
             <button class="tk-data" data-act="stats" aria-label="卓の数字の一覧">${icon.stats}</button>
@@ -678,12 +682,13 @@ export function stageHTML(t, { padSeat = null, pad = '' } = {}) {
 }
 
 
-export function openTable({ onToggle, scan: scanBlob = null, openDetail = null } = {}) {
+export function openTable({ onToggle, scan: scanBlob = null, openDetail = null, instant = false } = {}) {
   if (closeCurrent) { if (scanBlob) scanCurrent?.(scanBlob); return; }
   let padLayer = null; // 小さな数字入力の「戻る」用のレイヤー（卓を閉じるときに外す）
   let clockTimer = null;
   openSheet({
     kind: 'page',
+    instant, // 起動直後はすべらせずにすぐ出す（v1.67.1〜。ユーザー指定）
     cls: 'tk-overlay', // 2画面表示では右側だけに出す（左は1画面のときと同じ動き）
     onClose: () => { closeCurrent = null; relayoutCurrent = null; redrawCurrent = null; scanCurrent = null; clearInterval(clockTimer); if (padLayer) { dropLayer(padLayer); padLayer = null; } onToggle?.(); },
     render(el, close) {
@@ -741,11 +746,11 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
             <h1 class="tk-title">計測卓</h1>
             <button class="ic tk-memo" data-act="close" aria-label="メモ（一覧）へ">${icon.notes}</button>
             <button class="tk-reset" data-act="reset">リセット</button>
-            <span class="tk-size" role="group" aria-label="席の数"><button class="${t.size === 9 ? 'on' : ''}" data-act="size" data-v="9">9人</button><button class="${t.size === 10 ? 'on' : ''}" data-act="size" data-v="10">10人</button></span>
             ${infoButtonHTML('only-narrow', 'table')}
+            <button class="ic only-narrow tk-sys ${backupDue() ? 'has-alert' : ''}" data-act="system" aria-label="システム">${icon.gear}</button>
           </header>
           <div class="tk-stage" id="tk-stage">
-            ${stageHTML(t, { padSeat, pad: padNeed ? padHTML(t, L, padNeed, rate) : '' })}
+            ${stageHTML(t, { padSeat, pad: padNeed ? padHTML(t, L, padNeed, rate) : '', size: true })}
           </div>
           <div class="tk-bottom">
             ${tmpCount(t) ? `<div class="tk-tmpbar"><span>仮の席 <b>${tmpCount(t)}</b></span><button class="btn btn-sm" data-act="tmp-all">候補1人を全部確定</button><button class="btn btn-sm btn-primary" data-act="tmp-one">1つずつ確定</button></div>` : ''}
@@ -1112,6 +1117,11 @@ export function openTable({ onToggle, scan: scanBlob = null, openDetail = null }
             break;
           case 'size': changeSize(Number(b.dataset.v)); break;
           case 'reset': resetAll(); break;
+          // システム（v1.67.1〜。ユーザー指定。狭い画面だけ＝広い画面は左の一覧にある）。計測卓のタブから開き、閉じたら卓を描き直す（店舗・色などの変更を出すため。AI 判断）
+          case 'system':
+            closePad();
+            import('./system.js').then(({ openSystem }) => openSystem({ tab: 'table', onClose: () => redrawCurrent?.() }));
+            break;
           case 'hh':
             // 保留中の HH 入力があれば続きから（v56〜）
             if (hhHeld()) { resumeHH(); draw(); break; }
